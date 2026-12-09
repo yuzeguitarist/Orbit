@@ -36,8 +36,9 @@ jobs:
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/orbit-release" \
             'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build \
             2>&1 | tee "$RUNNER_TEMP/orbit-results/release.log"
-          xcrun lipo -verify_arch arm64 x86_64 \
-            "$RUNNER_TEMP/orbit-release/Build/Products/Release/Orbit.app/Contents/MacOS/Orbit"
+          binary="$RUNNER_TEMP/orbit-release/Build/Products/Release/Orbit.app/Contents/MacOS/Orbit"
+          xcrun lipo "$binary" -verify_arch arm64
+          xcrun lipo "$binary" -verify_arch x86_64
 
       - name: Build Debug test targets
         run: |
