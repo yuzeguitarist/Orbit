@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS build and tests
+    runs-on: xcode-27
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Record toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/orbit-results"
+          sw_vers
+          xcodebuild -version
+          xcrun swiftc --version
+
+      - name: Build universal Release app
+        run: |
+          xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/orbit-release" \
+            'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/orbit-results/release.log"
+          xcrun lipo -verify_arch arm64 x86_64 \
+            "$RUNNER_TEMP/orbit-release/Build/Products/Release/Orbit.app/Contents/MacOS/Orbit"
+
+      - name: Build Debug test targets
+        run: |
+          xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/orbit-tests" \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- build-for-testing \
+            2>&1 | tee "$RUNNER_TEMP/orbit-results/test-build.log"
+
+      - name: Run unit and UI tests
+        run: |
+          failed=0
+          for target in OrbitTests OrbitUITests; do
+            result="$RUNNER_TEMP/orbit-results/$target.xcresult"
+            xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Debug \
+              -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/orbit-tests" \
+              -parallel-testing-enabled NO "-only-testing:$target" -resultBundlePath "$result" \
+              CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- test-without-building \
+              2>&1 | tee "$RUNNER_TEMP/orbit-results/$target.log" || failed=1
+
+            if ! xcrun xcresulttool get test-results summary --path "$result" \
+              | tee "$RUNNER_TEMP/orbit-results/$target-summary.json" \
+              | jq -e '.passedTests >= 3 and .failedTests == 0 and .skippedTests == 0'; then
+              echo "::error::$target must pass all three baseline tests without failures or skips."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-test-results
+          path: ${{ runner.temp }}/orbit-results
+          retention-days: 7
