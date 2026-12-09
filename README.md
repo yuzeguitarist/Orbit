@@ -114,16 +114,15 @@ Or use the packaged `.dmg` from Releases.
 
 ## Contributing
 Issues and PRs are welcome. Please keep PRs focused and describe the behavior clearly.
-By submitting a PR you agree your contribution is licensed under the same terms as this project.
+Code and other contributions are accepted under the [Orbit Contributor License Agreement](CLA.md).
 
 ## License
 
-Orbit is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+The Orbit source is available under the [PolyForm Strict License 1.0.0 with Additional Terms](LICENSE).
 
-- You may use, copy, modify and share the source for any **noncommercial** purpose (personal use, study, research, hobby projects, nonprofits).
-- You may **not** sell it or use it, or anything derived from it, for commercial purposes.
-- **Attribution is required**: keep the [NOTICE](NOTICE) file (copyright line) with any copy or derivative, and state that your work is based on Orbit by Yuze Pan.
-- Issues and pull requests are welcome.
+- You may read, build and run Orbit for noncommercial purposes and make changes for use on devices you control.
+- Redistribution of source or builds and commercial use are prohibited. Changes may be submitted to the official repository under the contributor agreement above.
+- Model training, evaluation and related dataset creation are prohibited. See the [AI Usage Policy](AI_USAGE.md) for permitted AI-assisted uses.
 
 Questions or licensing inquiries → orbit@deckclip.app
 
@@ -201,12 +200,11 @@ brew install --cask orbit
 
 ## 许可证
 
-本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 授权。
+Orbit 源码采用 [PolyForm Strict License 1.0.0 及附加条款](LICENSE) 授权。
 
-- 可用于任何**非商业**目的：个人使用、学习、研究、兴趣项目、非营利组织，可复制、修改和分享。
-- **禁止**商业用途：不得出售，或将其及衍生作品用于商业目的。
-- **必须署名**：任何副本或衍生作品需保留 [NOTICE](NOTICE) 中的版权声明，并注明基于 Yuze Pan 的 Orbit。
-- 欢迎提交 Issue 和 Pull Request。
+- 可以为非商业目的阅读、构建和运行 Orbit，也可以修改后在你控制的设备上使用。
+- 禁止商业使用和重新分发源码或构建产物。可以按 [Orbit 贡献者许可协议](CLA.md) 向官方仓库提交修改。
+- 禁止用于模型训练、评估及为此创建数据集。允许的 AI 辅助用途见 [AI 使用政策](AI_USAGE.md)。
 
 如有疑问或授权需求，请联系：orbit@deckclip.app
 
