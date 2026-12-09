@@ -125,24 +125,28 @@ final class OrbitViewModel: ObservableObject {
             guard originalApps.count == candidateIds.count else { return }
             guard originalApps.map({ $0.id }) == candidateIds else { return }
 
-            var buckets: [String: [AppInfo]] = [:]
-            buckets.reserveCapacity(originalApps.count)
-            for app in originalApps {
-                buckets[app.id, default: []].append(app)
-            }
-
-            var ordered: [AppInfo] = []
-            ordered.reserveCapacity(originalApps.count)
-            for id in rankedIds {
-                if let bucket = buckets[id] {
-                    ordered.append(contentsOf: bucket)
-                }
-            }
-
-            guard ordered.count == originalApps.count else { return }
+            guard let ordered = Self.appsInPredictedOrder(originalApps, rankedIds: rankedIds) else { return }
             self.apps = ordered
             self.buildLetterCache()
         }
+    }
+
+    static func appsInPredictedOrder(_ apps: [AppInfo], rankedIds: [String]) -> [AppInfo]? {
+        guard apps.count == rankedIds.count else { return nil }
+        var buckets: [String: [AppInfo]] = [:]
+        buckets.reserveCapacity(apps.count)
+        for app in apps.reversed() {
+            buckets[app.id, default: []].append(app)
+        }
+
+        var ordered: [AppInfo] = []
+        ordered.reserveCapacity(apps.count)
+        for id in rankedIds {
+            guard let app = buckets[id]?.popLast() else { return nil }
+            ordered.append(app)
+        }
+
+        return ordered
     }
 
     /// 设置锚点位置（鼠标位置）

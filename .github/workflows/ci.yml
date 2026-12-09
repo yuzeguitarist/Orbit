@@ -50,7 +50,9 @@ jobs:
       - name: Run unit and UI tests
         run: |
           failed=0
-          for target in OrbitTests OrbitUITests; do
+          for baseline in OrbitTests:13 OrbitUITests:3; do
+            target="${baseline%:*}"
+            minimum="${baseline#*:}"
             result="$RUNNER_TEMP/orbit-results/$target.xcresult"
             xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Debug \
               -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/orbit-tests" \
@@ -60,8 +62,9 @@ jobs:
 
             if ! xcrun xcresulttool get test-results summary --path "$result" \
               | tee "$RUNNER_TEMP/orbit-results/$target-summary.json" \
-              | jq -e '.passedTests >= 3 and .failedTests == 0 and .skippedTests == 0'; then
-              echo "::error::$target must pass all three baseline tests without failures or skips."
+              | jq -e --argjson minimum "$minimum" \
+                  '.passedTests >= $minimum and .failedTests == 0 and .skippedTests == 0'; then
+              echo "::error::$target must pass at least $minimum baseline tests without failures or skips."
               failed=1
             fi
           done

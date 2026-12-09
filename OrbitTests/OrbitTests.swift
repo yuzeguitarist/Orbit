@@ -11,8 +11,16 @@ import CoreGraphics
 
 struct OrbitTests {
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+    @Test @MainActor func rankedApplicationsKeepEveryProcessForADuplicateBundleIdentifier() throws {
+        let apps = [
+            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 101),
+            AppInfo(id: "browser", name: "Browser", bundleURL: nil, processIdentifier: 201),
+            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 102)
+        ]
+
+        let ordered = try #require(OrbitViewModel.appsInPredictedOrder(apps, rankedIds: ["browser", "editor", "editor"]))
+
+        #expect(ordered.map(\.processIdentifier) == [201, 101, 102])
     }
 
     @Test @MainActor func cardDragStateRenderingEquivalenceOnlyCoalescesSubpixelDrag() async throws {
