@@ -11,16 +11,22 @@ import CoreGraphics
 
 struct OrbitTests {
 
-    @Test @MainActor func rankedApplicationsKeepEveryProcessForADuplicateBundleIdentifier() throws {
-        let apps = [
-            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 101),
-            AppInfo(id: "browser", name: "Browser", bundleURL: nil, processIdentifier: 201),
-            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 102)
-        ]
+    @Test @MainActor func rankedApplicationsKeepEveryProcessForADuplicateBundleIdentifier() {
+        let model = OrbitViewModel(apps: appsWithDuplicateBundleIdentifier)
 
-        let ordered = try #require(OrbitViewModel.appsInPredictedOrder(apps, rankedIds: ["browser", "editor", "editor"]))
+        model.applyRankedAppIds(["browser", "editor", "editor"])
 
-        #expect(ordered.map(\.processIdentifier) == [201, 101, 102])
+        #expect(model.apps.map(\.processIdentifier) == [201, 101, 102])
+    }
+
+    @Test @MainActor func latePredictionKeepsTheSelectedProcess() {
+        let model = OrbitViewModel(apps: appsWithDuplicateBundleIdentifier)
+        model.selectByIndex(0)
+
+        model.applyRankedAppIds(["browser", "editor", "editor"])
+
+        #expect(model.apps.map(\.processIdentifier) == [101, 201, 102])
+        #expect(model.selectedApp?.processIdentifier == 101)
     }
 
     @Test @MainActor func cardDragStateRenderingEquivalenceOnlyCoalescesSubpixelDrag() async throws {
@@ -39,6 +45,14 @@ struct OrbitTests {
         #expect(abs(layout.orbitAngle - expectedOrbitAngle) < 0.0001)
         #expect(abs(layout.cardRotation - (-expectedOrbitAngle * 0.04)) < 0.0001)
         #expect(layout.zIndex == 7)
+    }
+
+    @MainActor private var appsWithDuplicateBundleIdentifier: [AppInfo] {
+        [
+            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 101),
+            AppInfo(id: "browser", name: "Browser", bundleURL: nil, processIdentifier: 201),
+            AppInfo(id: "editor", name: "Editor", bundleURL: nil, processIdentifier: 102),
+        ]
     }
 
 }

@@ -50,7 +50,7 @@ jobs:
       - name: Run unit and UI tests
         run: |
           failed=0
-          for baseline in OrbitTests:13 OrbitUITests:3; do
+          for baseline in OrbitTests:14 OrbitUITests:3; do
             target="${baseline%:*}"
             minimum="${baseline#*:}"
             result="$RUNNER_TEMP/orbit-results/$target.xcresult"

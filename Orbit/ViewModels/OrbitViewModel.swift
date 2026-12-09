@@ -84,7 +84,9 @@ final class OrbitViewModel: ObservableObject {
 
     // MARK: - Initialization
 
-    init() {}
+    init(apps: [AppInfo] = []) {
+        self.apps = apps
+    }
 
     // MARK: - Public Methods
 
@@ -125,14 +127,12 @@ final class OrbitViewModel: ObservableObject {
             guard originalApps.count == candidateIds.count else { return }
             guard originalApps.map({ $0.id }) == candidateIds else { return }
 
-            guard let ordered = Self.appsInPredictedOrder(originalApps, rankedIds: rankedIds) else { return }
-            self.apps = ordered
-            self.buildLetterCache()
+            self.applyRankedAppIds(rankedIds)
         }
     }
 
-    static func appsInPredictedOrder(_ apps: [AppInfo], rankedIds: [String]) -> [AppInfo]? {
-        guard apps.count == rankedIds.count else { return nil }
+    func applyRankedAppIds(_ rankedIds: [String]) {
+        guard selectedIndex < 0, apps.count == rankedIds.count else { return }
         var buckets: [String: [AppInfo]] = [:]
         buckets.reserveCapacity(apps.count)
         for app in apps.reversed() {
@@ -142,11 +142,12 @@ final class OrbitViewModel: ObservableObject {
         var ordered: [AppInfo] = []
         ordered.reserveCapacity(apps.count)
         for id in rankedIds {
-            guard let app = buckets[id]?.popLast() else { return nil }
+            guard let app = buckets[id]?.popLast() else { return }
             ordered.append(app)
         }
 
-        return ordered
+        apps = ordered
+        buildLetterCache()
     }
 
     /// 设置锚点位置（鼠标位置）
