@@ -84,7 +84,9 @@ final class OrbitViewModel: ObservableObject {
 
     // MARK: - Initialization
 
-    init() {}
+    init(apps: [AppInfo] = []) {
+        self.apps = apps
+    }
 
     // MARK: - Public Methods
 
@@ -125,24 +127,27 @@ final class OrbitViewModel: ObservableObject {
             guard originalApps.count == candidateIds.count else { return }
             guard originalApps.map({ $0.id }) == candidateIds else { return }
 
-            var buckets: [String: [AppInfo]] = [:]
-            buckets.reserveCapacity(originalApps.count)
-            for app in originalApps {
-                buckets[app.id, default: []].append(app)
-            }
-
-            var ordered: [AppInfo] = []
-            ordered.reserveCapacity(originalApps.count)
-            for id in rankedIds {
-                if let bucket = buckets[id] {
-                    ordered.append(contentsOf: bucket)
-                }
-            }
-
-            guard ordered.count == originalApps.count else { return }
-            self.apps = ordered
-            self.buildLetterCache()
+            self.applyRankedAppIds(rankedIds)
         }
+    }
+
+    func applyRankedAppIds(_ rankedIds: [String]) {
+        guard selectedIndex < 0, apps.count == rankedIds.count else { return }
+        var buckets: [String: [AppInfo]] = [:]
+        buckets.reserveCapacity(apps.count)
+        for app in apps.reversed() {
+            buckets[app.id, default: []].append(app)
+        }
+
+        var ordered: [AppInfo] = []
+        ordered.reserveCapacity(apps.count)
+        for id in rankedIds {
+            guard let app = buckets[id]?.popLast() else { return }
+            ordered.append(app)
+        }
+
+        apps = ordered
+        buildLetterCache()
     }
 
     /// 设置锚点位置（鼠标位置）

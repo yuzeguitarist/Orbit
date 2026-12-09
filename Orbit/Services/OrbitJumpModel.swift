@@ -8,7 +8,7 @@
 import Foundation
 
 actor OrbitJumpModel {
-    static let shared = OrbitJumpModel()
+    static let shared = OrbitJumpModel(storageURL: makeStorageURL())
 
     private struct TransitionStats: Codable {
         var count: Double
@@ -24,20 +24,22 @@ actor OrbitJumpModel {
     private let countHalfLife: TimeInterval = 7 * 24 * 60 * 60
     private let saveDebounce: TimeInterval = 1.0
     private let storageURL: URL
+    private let now: @Sendable () -> TimeInterval
 
     private var transitions: [String: [String: TransitionStats]] = [:]
     private var isLoaded = false
     private var saveTask: Task<Void, Never>?
 
-    private init() {
-        storageURL = Self.makeStorageURL()
+    init(storageURL: URL, now: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }) {
+        self.storageURL = storageURL
+        self.now = now
     }
 
     func recordTransition(from: String, to: String) async {
         guard from != to else { return }
         await loadIfNeeded()
 
-        let now = Date().timeIntervalSince1970
+        let now = self.now()
         var toMap = transitions[from] ?? [:]
         let existing = toMap[to] ?? TransitionStats(count: 0, lastUpdated: now)
         let decayedCount = decayed(existing, now: now)
@@ -53,7 +55,7 @@ actor OrbitJumpModel {
             return candidates
         }
 
-        let now = Date().timeIntervalSince1970
+        let now = self.now()
         var scored: [(id: String, score: Double, index: Int)] = []
         scored.reserveCapacity(candidates.count)
 
