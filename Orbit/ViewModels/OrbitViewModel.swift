@@ -20,7 +20,7 @@ final class OrbitViewModel: ObservableObject {
     @Published private(set) var apps: [AppInfo] = []
 
     /// 当前选中的应用索引
-    @Published var selectedIndex: Int = -1
+    @Published private(set) var selectedIndex: Int = -1
 
     /// UI 是否正在展开动画中
     @Published var isExpanding = false
@@ -36,40 +36,70 @@ final class OrbitViewModel: ObservableObject {
 
     // MARK: - 拖拽相关属性
 
-    /// 每个卡片的拖拽状态（Key = AppInfo.id）
-    @Published private(set) var cardDragStates: [String: CardDragState] = [:]
+    /// 每个卡片的拖拽状态（同一应用可有多个运行实例）
+    @Published private(set) var cardDragStates: [pid_t: CardDragState] = [:]
 
-    /// 每个卡片的消散进度（Key = AppInfo.id）
-    @Published private(set) var cardDissolveProgress: [String: Double] = [:]
+    /// 每个卡片的消散进度（同一应用可有多个运行实例）
+    @Published private(set) var cardDissolveProgress: [pid_t: Double] = [:]
 
-    /// 黑洞是否可见
-    @Published var isBlackHoleVisible: Bool = false
+    var isVortexVisible: Bool { !cardDragStates.isEmpty }
+    private var requiresExplicitSelection = false
+
+    var canCommitOnRelease: Bool {
+        selectedApp != nil && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
+    }
 
     /// 文件拖拽状态
-    @Published var fileDragState: FileDragState = .idle
+    @Published private(set) var fileDragState: FileDragState = .idle
 
     /// AirDrop 指示器状态
-    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden
+    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden {
+        didSet { if airDropIndicatorState != .vortex { trashPromptShown = false } }
+    }
+    var trashPromptShown = false
 
-    /// AirDrop 转黑洞的计时器
-    private var airDropToBlackHoleTimer: Timer?
+    /// AirDrop 转旋涡的计时器
+    private let dropTimer = CenterDropTimer()
 
     // MARK: - Private Properties
 
-    private var cancellables = Set<AnyCancellable>()
     private var letterMatchCache: [Character: [Int]] = [:] // 首字母匹配缓存
     private var currentLetterIndex: [Character: Int] = [:] // 当前字母循环索引
     private var contextAppId: String?
-    private var predictionRequestId = UUID()
     private var animationSequenceId = UUID()
-    private var dissolveSequenceIds: [String: UUID] = [:]
-    private var dropTransitionSequenceId = UUID()
+    private var dissolveSequenceIds: [pid_t: UUID] = [:]
+    private var deferredCollapse: (speed: Double, completion: () -> Void)?
 
     private var visibleCount: Int {
         min(apps.count, OrbitConfig.maxVisibleCards)
     }
 
     // MARK: - Computed Properties
+
+    var pageCount: Int {
+        (apps.count + OrbitConfig.maxVisibleCards - 1) / OrbitConfig.maxVisibleCards
+    }
+
+    var pageIndex: Int { max(0, selectedIndex) / OrbitConfig.maxVisibleCards }
+
+    /// Keep the global indices so a displayed card always commits the same process.
+    var visibleApps: ArraySlice<AppInfo> {
+        let start = pageIndex * OrbitConfig.maxVisibleCards
+        return apps[start...].prefix(OrbitConfig.maxVisibleCards)
+    }
+
+    var vortexProximity: CGFloat {
+        guard let (pid, state) = cardDragStates.first,
+              let index = visibleApps.firstIndex(where: { $0.processIdentifier == pid }) else { return 0 }
+        let slot = index - visibleApps.startIndex
+        let layout = ArcLayout(index: slot, totalCount: visibleApps.count, selectedIndex: -1,
+                               animationProgress: getCardAnimationProgress(index: slot))
+        let origin = layout.cardPosition(relativeTo: .zero)
+        let distance = hypot(origin.x + state.offset.width, origin.y + state.offset.height)
+        let radius = OrbitConfig.vortexActivationRadius
+        if distance <= radius { return 1 - 0.25 * distance / radius }
+        return max(0, 0.75 * (layout.radius - distance) / (layout.radius - radius))
+    }
 
     /// 当前选中的应用
     var selectedApp: AppInfo? {
@@ -86,6 +116,7 @@ final class OrbitViewModel: ObservableObject {
 
     init(apps: [AppInfo] = []) {
         self.apps = apps
+        buildLetterCache()
     }
 
     // MARK: - Public Methods
@@ -95,7 +126,6 @@ final class OrbitViewModel: ObservableObject {
     }
 
     func resetPresentationState() {
-        predictionRequestId = UUID()
         contextAppId = nil
         resetAnimationState()
     }
@@ -105,48 +135,6 @@ final class OrbitViewModel: ObservableObject {
         apps = AppListService.shared.getRunningApps(excludingProcessIdentifier: excludingProcessIdentifier)
         selectedIndex = -1
         resetAnimationState()
-        buildLetterCache()
-        applyPredictedOrdering()
-    }
-
-    func applyPredictedOrdering() {
-        guard let contextAppId else { return }
-        let candidateIds = apps.map { $0.id }
-        guard !candidateIds.isEmpty else { return }
-
-        let requestId = UUID()
-        predictionRequestId = requestId
-
-        Task { [contextAppId, candidateIds, requestId] in
-            let rankedIds = await OrbitJumpModel.shared.rankedAppIds(
-                contextAppId: contextAppId,
-                candidates: candidateIds
-            )
-            guard self.predictionRequestId == requestId else { return }
-            let originalApps = self.apps
-            guard originalApps.count == candidateIds.count else { return }
-            guard originalApps.map({ $0.id }) == candidateIds else { return }
-
-            self.applyRankedAppIds(rankedIds)
-        }
-    }
-
-    func applyRankedAppIds(_ rankedIds: [String]) {
-        guard selectedIndex < 0, apps.count == rankedIds.count else { return }
-        var buckets: [String: [AppInfo]] = [:]
-        buckets.reserveCapacity(apps.count)
-        for app in apps.reversed() {
-            buckets[app.id, default: []].append(app)
-        }
-
-        var ordered: [AppInfo] = []
-        ordered.reserveCapacity(apps.count)
-        for id in rankedIds {
-            guard let app = buckets[id]?.popLast() else { return }
-            ordered.append(app)
-        }
-
-        apps = ordered
         buildLetterCache()
     }
 
@@ -193,9 +181,18 @@ final class OrbitViewModel: ObservableObject {
 
     /// 开始收起动画 - 扇形收拢效果
     func startCollapseAnimation(speed: Double = 1.0, completion: @escaping () -> Void) {
+        // Keep the drop's coordinate space fixed until its animation finishes.
+        if !dissolveSequenceIds.isEmpty {
+            deferredCollapse = (speed, completion)
+            return
+        }
         let animationSequenceId = UUID()
         self.animationSequenceId = animationSequenceId
+        isExpanding = false
         isFullyExpanded = false
+        // Discard unconfirmed gestures before a late mouse-up can request a quit.
+        cardDragStates.removeAll()
+        if fileDragState.hasFiles { handleFileDragExited() }
         let count = visibleCount
         let clampedSpeed = max(speed * OrbitConfig.ringAnimationSpeed, 0.1)
         let response = 0.3 / clampedSpeed
@@ -225,36 +222,39 @@ final class OrbitViewModel: ObservableObject {
 
     // MARK: - Selection Methods
 
+    func changePage(by step: Int) {
+        guard pageCount > 1, !isVortexVisible else { return }
+        let page = (pageIndex + step + pageCount) % pageCount
+        selectByIndex(page * OrbitConfig.maxVisibleCards)
+    }
+
     /// 选择下一个（顺时针）
     func selectNext() {
         guard !apps.isEmpty else { return }
-        if selectedIndex < 0 {
-            selectedIndex = 0
-            return
-        }
-        selectedIndex = (selectedIndex + 1) % apps.count
+        selectByIndex((selectedIndex + 1) % apps.count)
     }
 
     /// 选择上一个（逆时针）
     func selectPrevious() {
         guard !apps.isEmpty else { return }
-        if selectedIndex < 0 {
-            selectedIndex = apps.count - 1
-            return
-        }
-        selectedIndex = (selectedIndex - 1 + apps.count) % apps.count
+        selectByIndex((max(selectedIndex, 0) - 1 + apps.count) % apps.count)
     }
 
     /// 通过数字选择（1-9）
     func selectByNumber(_ number: Int) {
-        let index = number - 1 // 数字 1 对应索引 0
-        guard index >= 0 && index < min(9, apps.count) else { return }
-        selectedIndex = index
+        guard (1...9).contains(number) else { return }
+        selectByIndex(visibleApps.startIndex + number - 1)
     }
 
     /// 通过索引直接选择
     func selectByIndex(_ index: Int) {
-        guard index >= 0 && index < apps.count else { return }
+        guard apps.indices.contains(index), !isVortexVisible else { return }
+        requiresExplicitSelection = false
+        selectedIndex = index
+    }
+
+    func hoverByIndex(_ index: Int) {
+        guard !isVortexVisible, !requiresExplicitSelection, visibleApps.indices.contains(index) else { return }
         selectedIndex = index
     }
 
@@ -270,11 +270,11 @@ final class OrbitViewModel: ObservableObject {
         if OrbitConfig.enableLetterCycling {
             // 循环选择
             let currentCycleIndex = currentLetterIndex[upperLetter] ?? 0
-            selectedIndex = matchingIndices[currentCycleIndex]
+            selectByIndex(matchingIndices[currentCycleIndex])
             currentLetterIndex[upperLetter] = (currentCycleIndex + 1) % matchingIndices.count
         } else {
             // 直接选择第一个匹配
-            selectedIndex = matchingIndices[0]
+            selectByIndex(matchingIndices[0])
         }
         return true
     }
@@ -282,15 +282,8 @@ final class OrbitViewModel: ObservableObject {
     /// 激活当前选中的应用
     @discardableResult
     func activateSelectedApp() -> Bool {
-        guard let app = selectedApp else { return false }
-        let activated = app.activate()
-        if activated, let fromAppId = contextAppId {
-            let toAppId = app.id
-            Task {
-                await OrbitJumpModel.shared.recordTransition(from: fromAppId, to: toAppId)
-            }
-        }
-        return activated
+        guard !isVortexVisible, let app = selectedApp else { return false }
+        return AppListService.shared.activate(app, from: contextAppId)
     }
 
     // MARK: - Keyboard Handling
@@ -315,8 +308,7 @@ final class OrbitViewModel: ObservableObject {
         }
 
         // Enter - 确认
-        if keyCode == 36 {
-            activateSelectedApp()
+        if keyCode == 36 || keyCode == 76 {
             return .activateAndDismiss
         }
 
@@ -370,10 +362,7 @@ final class OrbitViewModel: ObservableObject {
 
         // 字母快速跳转
         if char.isLetter {
-            if selectByLetter(char) {
-                return .handled
-            }
-            return .handled
+            return selectByLetter(char) ? .handled : .unhandled
         }
 
         return .unhandled
@@ -385,32 +374,39 @@ final class OrbitViewModel: ObservableObject {
         index < cardAnimationProgress.count ? cardAnimationProgress[index] : 0
     }
 
-    func getCardDragState(appId: String) -> CardDragState {
-        cardDragStates[appId] ?? .idle
+    func getCardDragState(pid: pid_t) -> CardDragState {
+        cardDragStates[pid] ?? .idle
     }
 
-    func getCardDissolveProgress(appId: String) -> Double {
-        cardDissolveProgress[appId] ?? 0
+    func getCardDissolveProgress(pid: pid_t) -> Double {
+        cardDissolveProgress[pid] ?? 0
     }
 
-    func updateCardDragState(appId: String, state: CardDragState) {
-        let currentState = cardDragStates[appId] ?? .idle
-        guard !currentState.isEquivalentForRendering(to: state) else { return }
-
+    func updateCardDragState(pid: pid_t, state: CardDragState) {
+        let current = getCardDragState(pid: pid)
+        guard isExpanding || isFullyExpanded, fileDragState == .idle,
+              cardDragStates.isEmpty || current.isDragging,
+              !current.isEquivalentForRendering(to: state),
+              let app = visibleApps.first(where: { $0.processIdentifier == pid }) else { return }
+        requiresExplicitSelection = true
         var transaction = Transaction()
-        transaction.disablesAnimations = state.isDragging || currentState.isDragging
+        transaction.disablesAnimations = state.isDragging || current.isDragging
         withTransaction(transaction) {
-            cardDragStates[appId] = state
+            cardDragStates[pid] = state == .idle ? nil : state
         }
 
-        if state.isDragging || state.isReleasedInBlackHole || state.isDissolving {
-            isBlackHoleVisible = true
-        } else if currentState.isDragging || currentState.isReleasedInBlackHole || currentState.isDissolving {
-            isBlackHoleVisible = isAnyCardDragging
-        }
-
-        if state.isReleasedInBlackHole {
-            handleCardReleasedInBlackHole(appId: appId, finalOffset: state.offset)
+        if state.isReleasedInVortex {
+            // A confirmed drop owns the quit request, even if the modifier is released during animation.
+            guard current.isDragging, app.terminate() else {
+                cardDragStates[pid] = nil
+                return
+            }
+            cardDragStates[pid] = .dissolving(offset: state.offset)
+            startDissolveAnimation(for: pid) { [weak self] in
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                    self?.removeApp(pid: pid)
+                }
+            }
         }
     }
 
@@ -432,8 +428,6 @@ final class OrbitViewModel: ObservableObject {
 
     private func resetAnimationState() {
         animationSequenceId = UUID()
-        predictionRequestId = UUID()
-        dropTransitionSequenceId = UUID()
         cardAnimationProgress = Array(repeating: 0, count: visibleCount)
         isExpanding = false
         isFullyExpanded = false
@@ -441,78 +435,45 @@ final class OrbitViewModel: ObservableObject {
         cardDragStates.removeAll()
         cardDissolveProgress.removeAll()
         dissolveSequenceIds.removeAll()
-        isBlackHoleVisible = false
+        deferredCollapse = nil
+        requiresExplicitSelection = false
         fileDragState = .idle
         airDropIndicatorState = .hidden
-        airDropToBlackHoleTimer?.invalidate()
-        airDropToBlackHoleTimer = nil
-    }
-
-    private func syncVisibleCardAnimationProgress() {
-        let count = visibleCount
-        guard cardAnimationProgress.count != count else { return }
-        let value = isFullyExpanded ? 1.0 : 0.0
-        cardAnimationProgress = Array(repeating: value, count: count)
+        dropTimer.cancel()
     }
 
     // MARK: - 卡片拖拽处理
 
-    private var isAnyCardDragging: Bool {
-        cardDragStates.values.contains { $0.isDragging }
-    }
-
-    private func handleCardReleasedInBlackHole(appId: String, finalOffset: CGSize) {
-        guard let index = apps.firstIndex(where: { $0.id == appId }) else { return }
-        let app = apps[index]
-
-        // 1. 更新状态为消散中（保留偏移量，卡片停留在当前位置）
-        cardDragStates[appId] = .dissolving(offset: finalOffset)
-
-        // 2. 启动消散动画
-        startDissolveAnimation(for: appId) { [weak self] in
-            guard let self else { return }
-
-            // 3. 动画完成后终止应用
-            app.terminate { success in
-                print("OrbitViewModel: App \(app.name) terminated: \(success)")
-            }
-
-            // 4. 从列表移除（带弹簧动画）
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                self.removeApp(withId: appId)
-            }
-        }
-    }
-
     /// 启动消散动画
-    private func startDissolveAnimation(for appId: String, completion: @escaping () -> Void) {
-        cardDissolveProgress[appId] = 0
+    private func startDissolveAnimation(for pid: pid_t, completion: @escaping () -> Void) {
+        cardDissolveProgress[pid] = 0
         let dissolveSequenceId = UUID()
-        dissolveSequenceIds[appId] = dissolveSequenceId
+        dissolveSequenceIds[pid] = dissolveSequenceId
 
         let duration = OrbitConfig.dissolveDuration
         withAnimation(.linear(duration: duration)) {
-            cardDissolveProgress[appId] = 1
+            cardDissolveProgress[pid] = 1
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self else { return }
-            guard self.dissolveSequenceIds[appId] == dissolveSequenceId else { return }
+            guard self.dissolveSequenceIds[pid] == dissolveSequenceId else { return }
             completion()
+            if let collapse = self.deferredCollapse {
+                self.deferredCollapse = nil
+                self.startCollapseAnimation(speed: collapse.speed, completion: collapse.completion)
+            }
         }
     }
 
     /// 从列表移除应用
-    private func removeApp(withId appId: String) {
-        guard let index = apps.firstIndex(where: { $0.id == appId }) else { return }
+    private func removeApp(pid: pid_t) {
+        guard let index = apps.firstIndex(where: { $0.processIdentifier == pid }) else { return }
 
         // 清理该卡片的状态
-        cardDragStates.removeValue(forKey: appId)
-        cardDissolveProgress.removeValue(forKey: appId)
-        dissolveSequenceIds.removeValue(forKey: appId)
-        if index < cardAnimationProgress.count {
-            cardAnimationProgress.remove(at: index)
-        }
+        cardDragStates.removeValue(forKey: pid)
+        cardDissolveProgress.removeValue(forKey: pid)
+        dissolveSequenceIds.removeValue(forKey: pid)
 
         // 移除应用
         apps.remove(at: index)
@@ -527,17 +488,20 @@ final class OrbitViewModel: ObservableObject {
         // 重建字母缓存
         buildLetterCache()
 
-        // 补齐可见进度，避免空位/闪烁
-        syncVisibleCardAnimationProgress()
-
-        isBlackHoleVisible = isAnyCardDragging
+        // 进度按页内卡位记录。消散可能先于展开完成，保留其余卡位的进度。
+        if cardAnimationProgress.count > visibleCount {
+            cardAnimationProgress.removeLast()
+        }
     }
 
     // MARK: - 文件拖拽处理
 
     /// 文件拖拽进入窗口
     func handleFileDragEntered(urls: [URL]) {
-        fileDragState = .entered(urls: urls)
+        dropTimer.cancel()
+        requiresExplicitSelection = true
+        airDropIndicatorState = .hidden
+        fileDragState = FileDragState(urls: urls)
 
         // 如果扇子还没展开，触发展开
         if !isFullyExpanded && !isExpanding {
@@ -546,107 +510,49 @@ final class OrbitViewModel: ObservableObject {
     }
 
     /// 文件拖拽位置更新
-    func handleFileDragUpdated(isOverCenter: Bool) {
-        guard case .entered(let urls) = fileDragState else {
-            // 如果已经在 AirDrop 或黑洞状态，检查是否离开中心
-            if !isOverCenter {
-                cancelAirDropToBlackHoleTimer()
-                if case .overAirDrop(let urls) = fileDragState {
-                    fileDragState = .entered(urls: urls)
-                    airDropIndicatorState = .hidden
-                } else if case .overBlackHole(let urls) = fileDragState {
-                    fileDragState = .entered(urls: urls)
-                    airDropIndicatorState = .hidden
+    @discardableResult
+    func handleFileDragUpdated(isOverCenter: Bool, allowed: NSDragOperation) -> NSDragOperation {
+        guard fileDragState.hasFiles else { return [] }
+        let operations: NSDragOperation = isOverCenter ? allowed.intersection([.copy, .move]) : []
+        if fileDragState.centerOperations != operations {
+            // A modifier can change the drag source's permissions without moving the pointer.
+            dropTimer.cancel()
+            fileDragState.centerOperations = operations
+            airDropIndicatorState = operations.contains(.copy) ? .airdrop : .hidden
+            if operations.contains(.move) {
+                dropTimer.start { [weak self] state in
+                    self?.airDropIndicatorState = state
                 }
             }
-            return
         }
+        return fileDropOperation(allowed: allowed)
+    }
 
-        if isOverCenter {
-            // 进入中心区域，显示 AirDrop
-            fileDragState = .overAirDrop(urls: urls)
-            airDropIndicatorState = .airdrop
-            startAirDropToBlackHoleTimer(urls: urls)
+    func fileDropOperation(allowed: NSDragOperation) -> NSDragOperation {
+        let available = fileDragState.centerOperations.intersection(allowed)
+        switch airDropIndicatorState {
+        case .airdrop: return available.intersection(.copy)
+        // Orbit performs the move. Never ask the source to delete its original.
+        case .vortex: return trashPromptShown ? available.intersection(.move) : []
+        case .hidden, .morphingToVortex: return []
         }
     }
 
     /// 文件拖拽离开窗口
     func handleFileDragExited() {
-        cancelAirDropToBlackHoleTimer()
+        dropTimer.cancel()
         fileDragState = .idle
         airDropIndicatorState = .hidden
     }
 
     /// 文件拖拽释放
-    func handleFileDragPerformed() -> Bool {
-        switch fileDragState {
-        case .overAirDrop(let urls):
-            // 触发 AirDrop
-            cancelAirDropToBlackHoleTimer()
-            fileDragState = .processing
-            airDropIndicatorState = .hidden
-
-            FileDragDropService.shared.shareViaAirDrop(urls: urls) { [weak self] success in
-                Task { @MainActor in
-                    self?.fileDragState = .idle
-                }
-            }
-            return true
-
-        case .overBlackHole(let urls):
-            // 移动到废纸篓
-            cancelAirDropToBlackHoleTimer()
-            fileDragState = .processing
-            airDropIndicatorState = .hidden
-
-            FileDragDropService.shared.moveToTrash(urls: urls) { [weak self] success, error in
-                Task { @MainActor in
-                    self?.fileDragState = .idle
-                    if let error = error {
-                        print("OrbitViewModel: Failed to move files to trash: \(error)")
-                    }
-                }
-            }
-            return true
-
-        default:
-            fileDragState = .idle
-            airDropIndicatorState = .hidden
-            return false
+    func handleFileDragPerformed(urls: [URL], isOverCenter: Bool, allowed: NSDragOperation) -> Bool {
+        defer { handleFileDragExited() }
+        guard isOverCenter, !urls.isEmpty, fileDragState.urls == urls else { return false }
+        switch fileDropOperation(allowed: allowed) {
+        case .copy: return FileDragDropService.shared.shareViaAirDrop(urls: urls)
+        case .move: return FileDragDropService.shared.moveToTrash(urls: urls)
+        default: return false
         }
-    }
-
-    /// 启动 AirDrop 转黑洞计时器
-    private func startAirDropToBlackHoleTimer(urls: [URL]) {
-        cancelAirDropToBlackHoleTimer()
-        let dropTransitionSequenceId = UUID()
-        self.dropTransitionSequenceId = dropTransitionSequenceId
-
-        airDropToBlackHoleTimer = Timer.scheduledTimer(
-            withTimeInterval: OrbitConfig.airDropToBlackHoleDelay,
-            repeats: false
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
-                guard self.dropTransitionSequenceId == dropTransitionSequenceId else { return }
-                // 开始变形动画
-                self.airDropIndicatorState = .morphingToBlackHole
-
-                // 变形完成后切换到黑洞状态
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    guard let self = self else { return }
-                    guard self.dropTransitionSequenceId == dropTransitionSequenceId else { return }
-                    self.fileDragState = .overBlackHole(urls: urls)
-                    self.airDropIndicatorState = .blackHole
-                }
-            }
-        }
-    }
-
-    /// 取消 AirDrop 转黑洞计时器
-    private func cancelAirDropToBlackHoleTimer() {
-        dropTransitionSequenceId = UUID()
-        airDropToBlackHoleTimer?.invalidate()
-        airDropToBlackHoleTimer = nil
     }
 }

@@ -9,7 +9,7 @@ import AppKit
 import Foundation
 import ImageIO
 
-enum OrbitClipboardItemType: String, Codable {
+nonisolated enum OrbitClipboardItemType: String, Codable {
     case text
     case richText
     case image
@@ -19,7 +19,7 @@ enum OrbitClipboardItemType: String, Codable {
     case code
 }
 
-struct OrbitClipboardSummary: Codable, Identifiable, Equatable {
+nonisolated struct OrbitClipboardSummary: Codable, Identifiable, Equatable {
     let uniqueId: String
     let itemType: String
     let pasteboardType: String
@@ -38,8 +38,9 @@ struct OrbitClipboardSummary: Codable, Identifiable, Equatable {
 }
 
 extension OrbitClipboardSummary {
-    var itemTypeValue: OrbitClipboardItemType {
-        OrbitClipboardItemType(rawValue: itemType) ?? .text
+    // Unknown summary types can still be displayed and copied by ID through Deck.
+    var itemTypeValue: OrbitClipboardItemType? {
+        OrbitClipboardItemType(rawValue: itemType)
     }
 
     var displayTitle: String {
@@ -107,18 +108,12 @@ private enum OrbitClipboardImageCache {
     }
 }
 
-struct OrbitClipboardPayload: Codable, Equatable {
+nonisolated struct OrbitClipboardPayload: Codable, Equatable {
     let uniqueId: String
-    let itemType: String
+    let itemType: OrbitClipboardItemType
     let pasteboardType: String
     let text: String?
     let urlString: String?
     let filePaths: [String]?
     let imageData: Data?
-}
-
-extension OrbitClipboardPayload {
-    var itemTypeValue: OrbitClipboardItemType {
-        OrbitClipboardItemType(rawValue: itemType) ?? .text
-    }
 }

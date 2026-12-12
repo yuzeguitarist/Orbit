@@ -15,8 +15,6 @@ struct OrbitApp: App {
     // Debug toggle for Welcome View
     static let debugShowWelcome = false
     
-    @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
-
     var body: some Scene {
         Settings {
             SettingsView()
@@ -26,24 +24,34 @@ struct OrbitApp: App {
 
 /// 应用代理 - 菜单栏应用
 class AppDelegate: NSObject, NSApplicationDelegate {
-    var statusItem: NSStatusItem?
-    var popover: NSPopover?
+    private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 设置为后台应用（无 Dock 图标）
-        NSApp.setActivationPolicy(.accessory)
-
-        // 创建菜单栏图标
-        setupStatusItem()
-
-        // 检查并启动键盘监听
-        if HotKeyService.checkAccessibilityPermission() {
-            HotKeyService.shared.startListening()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil,
+           ProcessInfo.processInfo.environment["ORBIT_UI_TEST_DEFAULTS_SUITE"] == nil {
+            return
         }
+        #endif
 
-        // 监听显示状态变化
+        AppListService.shared.startTracking()
+
+        // 安装窗口通知后再启动监听，确保首次快捷键也能显示圆环。
         setupOrbitObserver()
-        
+
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ORBIT_UI_TEST_DEFAULTS_SUITE"] != nil {
+            if ProcessInfo.processInfo.environment["ORBIT_UI_TEST_ENABLE_GLOBAL_HOTKEYS"] == "1" {
+                HotKeyService.shared.startListening()
+            }
+            SettingsWindowController.shared.show()
+            return
+        }
+        #endif
+
+        setupStatusItem()
+        HotKeyService.shared.startListening(promptForPermission: true)
+
         // Check for Welcome View
         // Use a short delay to ensure app is fully ready
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -56,41 +64,46 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         HotKeyService.shared.stopListening()
+        ClipboardShareService.shared.finishActiveShare()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SettingsWindowController.shared.show()
+        return false
     }
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        // AppKit may restore a hidden item from a previous launch.
+        statusItem?.isVisible = true
 
         if let button = statusItem?.button {
-            // 使用 SF Symbol 作为菜单栏图标
-            button.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "Orbit")
-            button.image?.size = NSSize(width: 18, height: 18)
-            button.action = #selector(statusItemClicked)
+            let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+                let center = NSPoint(x: rect.midX, y: rect.midY)
+                NSColor.black.setStroke()
+                for (start, end) in [(55, 125), (140, 400)] {
+                    let arc = NSBezierPath()
+                    arc.appendArc(withCenter: center, radius: 6, startAngle: CGFloat(start), endAngle: CGFloat(end))
+                    arc.lineWidth = 4
+                    arc.stroke()
+                }
+                return true
+            }
+            image.isTemplate = true
+            image.accessibilityDescription = "Orbit"
+            button.image = image
+            button.action = #selector(showMenu)
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
     }
 
-    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else {
-            showMenu()
-            return
-        }
-
-        if event.type == .rightMouseUp {
-            // 右键显示菜单
-            showMenu()
-        } else {
-            // 左键显示状态/帮助
-            showMenu()
-        }
-    }
-
-    private func showMenu() {
+    @objc private func showMenu() {
         let menu = NSMenu()
 
         // 权限状态
-        let hasPermission = HotKeyService.checkAccessibilityPermission()
+        HotKeyService.shared.startListening()
+        let hasPermission = HotKeyService.shared.hasPermission
         let statusTitle = hasPermission
             ? NSLocalizedString("menu.permission.enabled", comment: "")
             : NSLocalizedString("menu.permission.required", comment: "")
@@ -152,7 +165,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupOrbitObserver() {
-        // 监听 shouldShowOrbit 变化
         NotificationCenter.default.addObserver(
             forName: NSNotification.Name("OrbitShouldShow"),
             object: nil,
@@ -162,22 +174,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if shouldShow {
                     let location = notification.userInfo?["location"] as? CGPoint ?? NSEvent.mouseLocation
                     let trigger = notification.userInfo?["trigger"] as? String
-                    let autoSelectFirstApp = trigger == "cmdTab"
-                    Task { @MainActor in
-                        OrbitWindowController.shared.show(at: location, autoSelectFirstApp: autoSelectFirstApp)
+                    MainActor.assumeIsolated {
+                        OrbitWindowController.shared.show(at: location, trigger: trigger)
                     }
                 } else {
                     let shouldActivate = notification.userInfo?["activate"] as? Bool ?? false
-                    let dismissStyle = notification.userInfo?["dismissStyle"] as? String
-                    Task { @MainActor in
+                    MainActor.assumeIsolated {
                         if shouldActivate {
-                            OrbitWindowController.shared.hide(activateSelected: true)
+                            OrbitWindowController.shared.confirm(.release)
                         } else {
-                            if dismissStyle == "animated" || HotKeyService.shared.dismissStyle == .animated {
-                                OrbitWindowController.shared.dismissAnimated()
-                            } else {
-                                OrbitWindowController.shared.dismissImmediately()
-                            }
+                            OrbitWindowController.shared.dismissImmediately()
                         }
                     }
                 }
@@ -194,7 +200,7 @@ final class SettingsWindowController: NSWindowController {
         let settingsView = SettingsView()
         let hostingView = NSHostingView(rootView: settingsView)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 440),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 700),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -211,7 +217,7 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func show() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
     }
 }
@@ -220,6 +226,8 @@ final class SettingsWindowController: NSWindowController {
 struct SettingsView: View {
     @State private var longPressThreshold: Double = OrbitConfig.longPressThreshold
     @State private var triggerModifier: TriggerModifier = OrbitConfig.triggerModifier
+    @State private var modifierTriggerMode: ModifierTriggerMode = OrbitConfig.modifierTriggerMode
+    @State private var customShortcut: TriggerShortcut? = OrbitConfig.customShortcut
     @State private var isCmdTabShortcutEnabled: Bool = OrbitConfig.isCmdTabShortcutEnabled
     @State private var cardSize: CardSize = OrbitConfig.cardSize
     @State private var cardMaterial: OrbitConfig.CardMaterial = OrbitConfig.cardMaterial
@@ -227,11 +235,13 @@ struct SettingsView: View {
     @State private var lockRingItemsUpright: Bool = OrbitConfig.lockRingItemsUpright
     @State private var clipboardRingUsesLiquidGlass: Bool = OrbitConfig.clipboardRingUsesLiquidGlass
     @State private var ringAnimationSpeed: Double = OrbitConfig.ringAnimationSpeed
-    @State private var hasPermission = HotKeyService.checkAccessibilityPermission()
+    @ObservedObject private var hotKeyService = HotKeyService.shared
+    @AppStorage(OrbitConfig.DefaultsKey.hoverFeedback, store: OrbitConfig.defaults) private var hoverFeedback = false
     @State private var launchAtLoginEnabled = false
     @State private var isLaunchAtLoginSupported = LaunchAtLoginManager.isSupported
 
     var body: some View {
+        let hasPermission = hotKeyService.hasPermission
         Form {
             Section {
                 HStack {
@@ -254,6 +264,22 @@ struct SettingsView: View {
                     ForEach(TriggerModifier.allCases) { modifier in
                         Text(modifier.localizedName).tag(modifier)
                     }
+                }
+                .accessibilityIdentifier("settings.trigger.modifier")
+                Picker("settings.trigger.mode", selection: $modifierTriggerMode) {
+                    ForEach(ModifierTriggerMode.allCases) { mode in
+                        Text(mode.localizedName).tag(mode)
+                    }
+                }
+                .disabled(triggerModifier == .disabled)
+                .accessibilityIdentifier("settings.trigger.mode")
+                .onChange(of: modifierTriggerMode) { _, newValue in
+                    OrbitConfig.modifierTriggerMode = newValue
+                }
+                if modifierTriggerMode == .doubleTapAndHold {
+                    Text("settings.trigger.double_tap_hint")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
                 Text("settings.trigger.shift_toggle_hint")
                     .font(.caption)
@@ -290,7 +316,14 @@ struct SettingsView: View {
                 .onChange(of: isCmdTabShortcutEnabled) { _, newValue in
                     OrbitConfig.isCmdTabShortcutEnabled = newValue
                 }
+
+                ShortcutRecorderView(shortcut: $customShortcut)
+                    .onChange(of: customShortcut) { _, newValue in
+                        OrbitConfig.customShortcut = newValue
+                    }
             }
+
+            AppListSettingsView()
 
             Section("settings.section.appearance") {
                 Picker("settings.card_size", selection: $cardSize) {
@@ -329,6 +362,9 @@ struct SettingsView: View {
                         OrbitConfig.lockRingItemsUpright = newValue
                     }
 
+                Toggle("settings.hover_feedback", isOn: $hoverFeedback)
+                    .accessibilityIdentifier("settings.hover_feedback")
+
                 HStack {
                     Text("settings.ring_animation_speed")
                     Slider(value: $ringAnimationSpeed, in: 0.5 ... 2.0, step: 0.1)
@@ -346,14 +382,18 @@ struct SettingsView: View {
 
             Section("settings.section.launch") {
                 if isLaunchAtLoginSupported {
-                    Toggle("settings.launch_at_login", isOn: $launchAtLoginEnabled)
-                        .onChange(of: launchAtLoginEnabled) { _, newValue in
+                    Toggle("settings.launch_at_login", isOn: Binding(
+                        get: { launchAtLoginEnabled },
+                        set: { newValue in
                             do {
                                 try LaunchAtLoginManager.setEnabled(newValue)
+                                launchAtLoginEnabled = newValue
                             } catch {
                                 launchAtLoginEnabled = LaunchAtLoginManager.refreshStatus()
                             }
                         }
+                    ))
+                    .disabled(OrbitConfig.defaults !== UserDefaults.standard)
                 } else {
                     Text("settings.launch_at_login.unsupported")
                         .foregroundColor(.secondary)
@@ -364,17 +404,24 @@ struct SettingsView: View {
                 Text(usageLine1)
                 Text("settings.usage.line2")
                 Text("settings.usage.line3")
-                Text("settings.usage.line4")
+                if customShortcut?.modifiers.isEmpty == true {
+                    Text("settings.usage.function")
+                } else {
+                    Text("settings.usage.line4")
+                }
+                Text("settings.usage.clipboard")
+                Text("settings.usage.cancel")
             }
             .foregroundColor(.secondary)
             .font(.callout)
         }
         .formStyle(.grouped)
-        .frame(width: 350, height: 430)
+        .frame(width: 470, height: 690)
         .onAppear {
-            hasPermission = HotKeyService.checkAccessibilityPermission()
             longPressThreshold = OrbitConfig.longPressThreshold
             triggerModifier = OrbitConfig.triggerModifier
+            modifierTriggerMode = OrbitConfig.modifierTriggerMode
+            customShortcut = OrbitConfig.customShortcut
             cardSize = OrbitConfig.cardSize
             cardMaterial = OrbitConfig.cardMaterial
             lockRingToScreenCenter = OrbitConfig.lockRingToScreenCenter

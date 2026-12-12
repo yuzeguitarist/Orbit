@@ -9,134 +9,73 @@ import AppKit
 import Foundation
 
 /// 表示一个正在运行的应用程序信息
-struct AppInfo: Identifiable, Equatable {
+struct AppInfo: Hashable {
     let id: String
     let name: String
+    let firstLetter: Character?
     let bundleURL: URL?
     let processIdentifier: pid_t
 
-    var icon: NSImage {
-        AppListService.shared.icon(
-            forAppId: id,
-            processIdentifier: processIdentifier,
-            bundleURL: bundleURL
-        )
+    // 规则使用应用 ID；操作必须绑定到展示时的实例，避免 PID 被复用。
+    private let application: NSRunningApplication
+
+    init(_ application: NSRunningApplication) {
+        self.application = application
+        id = AppListService.appIdentifier(for: application)
+        name = application.localizedName ?? "Unknown"
+        firstLetter = Self.firstLetter(of: name)
+        bundleURL = application.bundleURL
+        processIdentifier = application.processIdentifier
     }
 
-    /// 获取应用名称的首字母
-    var firstLetter: Character? {
+    var icon: NSImage {
+        AppListService.shared.icon(for: application, appID: id, bundleURL: bundleURL)
+    }
+
+    /// 展示快照和键盘导航共用同一次转写。
+    private static func firstLetter(of name: String) -> Character? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
 
         let latinized = trimmedName.applyingTransform(.toLatin, reverse: false) ?? trimmedName
         let stripped = latinized.applyingTransform(.stripDiacritics, reverse: false) ?? latinized
-        let letters = stripped.unicodeScalars.filter { CharacterSet.letters.contains($0) }
-        guard let firstLetter = letters.first else { return nil }
+        guard let firstLetter = stripped.unicodeScalars.first(where: CharacterSet.letters.contains) else { return nil }
         return String(firstLetter).uppercased().first
     }
 
-    /// 激活此应用（切换到前台）- 支持全屏模式
-    func activate() -> Bool {
-        // 方法1：使用 NSRunningApplication
-        if let app = NSRunningApplication(processIdentifier: processIdentifier) {
-            // 取消隐藏
-            if app.isHidden {
-                app.unhide()
-            }
-
-            let result: Bool
-            if #available(macOS 14.0, *) {
-                result = app.activate(options: [.activateAllWindows])
-            } else {
-                result = app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
-            }
-
-            if result {
-                if WindowVisibilityChecker.hasVisibleWindow(processIdentifier: processIdentifier) {
-                    print("AppInfo: Activated \(name) via NSRunningApplication")
-                    return true
-                }
-
-                // 无可见窗口时，尝试触发应用重新打开窗口
-                if let url = bundleURL {
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.activates = true
-                    config.hidesOthers = false
-
-                    NSWorkspace.shared.openApplication(at: url, configuration: config) { app, error in
-                        if let error = error {
-                            print("AppInfo: Failed to reopen \(self.name): \(error)")
-                        } else {
-                            print("AppInfo: Reopened \(self.name) via NSWorkspace")
-                        }
-                    }
-                    return true
-                }
-
-                print("AppInfo: Activated \(name) via NSRunningApplication")
-                return true
-            }
-        }
-
-        // 方法2：使用 NSWorkspace 打开应用（适用于全屏等特殊情况）
-        if let url = bundleURL {
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            config.hidesOthers = false
-
-            NSWorkspace.shared.openApplication(at: url, configuration: config) { app, error in
-                if let error = error {
-                    print("AppInfo: Failed to open \(self.name): \(error)")
-                } else {
-                    print("AppInfo: Opened \(self.name) via NSWorkspace")
-                }
-            }
-            return true
-        }
-
-        print("AppInfo: Failed to activate \(name)")
-        return false
+    private var isCurrentInstance: Bool {
+        processIdentifier > 0 && !application.isTerminated
+            && application.processIdentifier == processIdentifier
+            && application.activationPolicy != .prohibited
     }
 
-    /// 终止此应用
-    /// - Parameters:
-    ///   - gracePeriod: 优雅退出等待时间（秒），超时后强制退出
-    ///   - completion: 完成回调，参数为是否成功终止
-    func terminate(gracePeriod: TimeInterval = OrbitConfig.terminateGracePeriod, completion: @escaping (Bool) -> Void) {
-        guard let app = NSRunningApplication(processIdentifier: processIdentifier) else {
-            print("AppInfo: Cannot find running app \(name)")
-            completion(false)
-            return
-        }
+    func matches(_ runningApplication: NSRunningApplication?) -> Bool {
+        isCurrentInstance && application == runningApplication
+    }
 
-        // 尝试优雅退出
-        let terminated = app.terminate()
-        print("AppInfo: Attempting graceful termination of \(name), result: \(terminated)")
-
-        if terminated {
-            // 监控应用是否真正退出
-            DispatchQueue.main.asyncAfter(deadline: .now() + gracePeriod) {
-                if app.isTerminated {
-                    print("AppInfo: \(self.name) terminated gracefully")
-                    completion(true)
-                } else {
-                    // 超时，强制退出
-                    print("AppInfo: \(self.name) did not respond, force terminating...")
-                    let forceResult = app.forceTerminate()
-                    print("AppInfo: Force terminate result: \(forceResult)")
-                    completion(forceResult)
-                }
-            }
-        } else {
-            // 直接尝试强制退出
-            print("AppInfo: Graceful termination failed, attempting force terminate...")
-            let forceResult = app.forceTerminate()
-            print("AppInfo: Force terminate result: \(forceResult)")
-            completion(forceResult)
+    /// 激活请求是异步的，不能用当前桌面的窗口列表判断是否需要重新打开应用。
+    func activate() -> Bool {
+        guard isCurrentInstance else { return false }
+        if application.isHidden { application.unhide() }
+        if NSApp?.isActive == true {
+            NSApp.yieldActivation(to: application)
+            return application.activate(from: .current, options: [.activateAllWindows])
         }
+        return application.activate(options: [.activateAllWindows])
+    }
+
+    /// 仅请求正常退出，让应用保留保存文稿和取消退出的机会。
+    @discardableResult
+    func terminate() -> Bool {
+        isCurrentInstance && application.terminate()
     }
 
     static func == (lhs: AppInfo, rhs: AppInfo) -> Bool {
-        lhs.id == rhs.id
+        lhs.application == rhs.application && lhs.processIdentifier == rhs.processIdentifier
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(application)
+        hasher.combine(processIdentifier)
     }
 }

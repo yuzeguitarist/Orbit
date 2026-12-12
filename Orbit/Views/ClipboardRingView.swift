@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ClipboardRingView: View {
     @ObservedObject var viewModel: ClipboardRingViewModel
+    let onCommit: () -> Void
     private static let dragCoordinateSpaceName = "ClipboardRingDragSpace"
 
     var body: some View {
@@ -27,6 +28,12 @@ struct ClipboardRingView: View {
                     )
                     let cardPosition = layout.cardPosition(relativeTo: center)
                     let dragState = viewModel.getCardDragState(itemId: item.uniqueId)
+                    let choose: () -> Void = {
+                        guard viewModel.getCardDragState(itemId: item.uniqueId) == .idle,
+                              viewModel.items.indices.contains(index), viewModel.items[index].uniqueId == item.uniqueId else { return }
+                        guard viewModel.selectByIndex(index) else { return }
+                        onCommit()
+                    }
 
                     ClipboardCardView(
                         item: item,
@@ -42,37 +49,46 @@ struct ClipboardRingView: View {
                         originalPosition: cardPosition,
                         windowCenter: center,
                         windowBounds: CGRect(origin: .zero, size: geometry.size),
-                        dragCoordinateSpaceName: Self.dragCoordinateSpaceName
+                        dragCoordinateSpaceName: Self.dragCoordinateSpaceName,
+                        vortexActive: viewModel.airDropIndicatorState == .vortex
                     )
                     .offset(y: -layout.radius)
                     .rotationEffect(.degrees(layout.orbitAngle))
                     .offset(dragState.offset)
-                    .zIndex(layout.zIndex)
-                    .onTapGesture {
-                        guard viewModel.getCardDragState(itemId: item.uniqueId) == .idle else { return }
-                        viewModel.selectByIndex(index)
-                    }
+                    .zIndex(dragState == .idle ? layout.zIndex : 1500)
+                    .onTapGesture(perform: choose)
                     .onHover { isHovering in
-                        guard viewModel.getCardDragState(itemId: item.uniqueId) == .idle else { return }
-                        if isHovering && viewModel.isFullyExpanded {
-                            viewModel.selectByIndex(index)
-                        }
+                        guard isHovering, viewModel.isFullyExpanded, viewModel.selectedIndex != index,
+                              viewModel.getCardDragState(itemId: item.uniqueId) == .idle else { return }
+                        viewModel.hoverByIndex(index)
+                        if viewModel.selectedIndex == index { playHoverFeedback() }
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, choose)
+                    .accessibilityAddTraits(index == viewModel.selectedIndex ? .isSelected : [])
                 }
             }
 
             ZStack {
                 if viewModel.airDropIndicatorState != .hidden {
-                    AirDropIndicatorView(state: viewModel.airDropIndicatorState)
+                    AirDropIndicatorView(state: viewModel.airDropIndicatorState, collapse: viewModel.dropProgress)
                         .position(center)
-                        .zIndex(2000)
+                        .zIndex(viewModel.airDropIndicatorState == .airdrop ? 2000 : 1200)
+                    if viewModel.airDropIndicatorState == .vortex, !viewModel.isDeletingDrop {
+                        VortexPrompt(action: "ring.drop_delete")
+                            .onAppear { viewModel.deletePromptShown = true }
+                            .position(center)
+                            .zIndex(2000)
+                    }
                 }
 
                 cardsLayer
 
-                if viewModel.items.isEmpty {
+                if shouldShowStatus {
                     emptyStateView
                         .position(center)
+                        .allowsHitTesting(false)
                         .zIndex(2002)
                 }
             }
@@ -84,36 +100,30 @@ struct ClipboardRingView: View {
 
     // MARK: - Empty State
 
+    private var shouldShowStatus: Bool {
+        if case .failed = viewModel.loadState { return true }
+        return viewModel.items.isEmpty
+    }
+
     @ViewBuilder
     private var emptyStateView: some View {
         VStack(spacing: 8) {
             if viewModel.loadState == .loading {
                 ProgressView()
-                Text("Connecting to Deck...")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(Color(white: 0.4))
+                Text("clipboard.deck.connecting")
             } else if viewModel.loadState == .empty {
-                Text("No clipboard history")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(Color(white: 0.4))
+                Text("clipboard.deck.empty")
             } else if case .failed(let message) = viewModel.loadState {
-                Text("Deck unavailable")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(Color(white: 0.4))
                 Text(message)
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(white: 0.55))
-                    .lineLimit(3)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 200)
             }
         }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.primary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 2)
-        )
+        .ringCenterGlass()
+        .frame(maxWidth: OrbitConfig.cardSize == .small ? 154 : 192)
     }
 }

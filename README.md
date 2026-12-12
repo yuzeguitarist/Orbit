@@ -31,8 +31,8 @@ so you can jump, manage, and share without leaving your flow. Everything stays o
 - Radial app switcher that appears at your cursor and focuses apps instantly.
 - Long-press a modifier key (default: Option ⌥) to summon Orbit anywhere.
 - Keyboard navigation: Tab/arrows, 1-9, and first-letter cycling for quick targeting.
-- Drag an app into the center "black hole" to quit with a pixel-dissolve animation.
-- Drag files into Orbit to AirDrop; hold to morph into a black hole for trash.
+- Drag an app into the vortex and release to request a normal quit.
+- Drop files on AirDrop to share them, or hold until the trash prompt appears.
 - Customizable card size/material, launch-at-login, and menu bar controls.
 
 ## Installation
@@ -45,7 +45,7 @@ brew install --cask orbit
 ```
 
 ### Source
-The full source is in this repository; open `Orbit.xcodeproj` in Xcode to build.
+Open `Orbit.xcodeproj` in Xcode to build. If the Metal compiler is missing, install the Metal Toolchain in Xcode Settings under Components.
 Or use the packaged `.dmg` from Releases.
 
 ### Install
@@ -53,7 +53,7 @@ Or use the packaged `.dmg` from Releases.
 2) Open the DMG and drag `Orbit.app` to Applications.
 3) Open Orbit. It is signed with a Developer ID and notarized by Apple, so it opens normally.
 4) Permissions: grant Accessibility (and Input Monitoring if prompted) in
-   System Settings -> Privacy & Security so global hotkeys work. Restart Orbit after granting.
+   System Settings -> Privacy & Security so global hotkeys work. Switch back to an app after granting access so Orbit can retry.
 5) Updating from 1.6 or earlier: Orbit now uses a new signature. In System Settings ->
    Privacy & Security -> Accessibility, remove the old Orbit entry with "-", then add Orbit again.
 6) Uninstall: quit Orbit, delete `Applications/Orbit.app`. To erase data, delete
@@ -74,19 +74,19 @@ Or use the packaged `.dmg` from Releases.
 | ![App exit](photos/AppExit.png) | ![Settings](photos/Settings.png) | ![Welcome](photos/Welcome.png) |
 
 ## Usage
-- Long-press the trigger modifier to open Orbit at the cursor.
-- Hover or click a card to switch apps; press Enter to activate selection.
-- Use Tab/arrow keys to cycle, number keys (1-9) to jump, or letters to match names.
-- Drag a running app toward the center to quit it.
-- Drag files onto the center for AirDrop; keep holding to turn it into a trash drop.
-- Right-click the menu bar icon for Settings, permissions, and quit.
+- Hold Option by default, or configure a double-tap-and-hold gesture or a custom shortcut. An F key on its own keeps Orbit open until you choose a card or dismiss it.
+- Release the trigger modifier, click a card or press Enter to confirm. Esc cancels the selection.
+- Cmd+Tab starts with the most recently used eligible app. Tab, the arrow keys and initials work across pages. Numbers 1–9 select a card on the current page.
+- Open Settings from the Orbit menu bar icon or by reopening Orbit. Exclude apps or keep selected running apps available even without a window.
+- Tap Shift to switch to the clipboard ring. Click to paste into the original app or press C to copy. This requires an officially signed Orbit and a running Deck with bridge protocol 2. Update Deck first if prompted.
+- A card trembles when it reaches the vortex. Drag it back out before releasing to cancel. For files and clipboard items, release over AirDrop to share. Wait for the trash or delete label to remove the item instead.
 
 ## Tech Highlights
 - SwiftUI + AppKit hybrid with a borderless NSPanel overlay across spaces.
 - Global modifier long-press detection using event taps and Accessibility APIs.
 - Custom arc layout with staggered spring animations for fan-out motion.
 - Drag-and-drop pipeline with NSDragging, NSSharingService (AirDrop), and FileManager.
-- Pixel dissolve effect for app dismissal feedback.
+- Metal shaders draw the vortex and pull the card into a spiral. Reduce Motion keeps the vortex still and fades out the card.
 
 ## Support Orbit
 
@@ -134,8 +134,8 @@ Orbit 是一款原生的菜单栏效率工具：长按修饰键即可在鼠标�
 - 环形应用切换器：在鼠标附近展示正在运行的应用，一键切换。
 - 长按修饰键触发（默认 Option ⌥），可在设置中自定义。
 - 支持键盘导航：Tab/方向键、数字 1-9、首字母循环定位。
-- 将应用拖入中心黑洞可退出，带像素消散动画反馈。
-- 将文件拖入中心可 AirDrop，继续停留会变成“黑洞”用于删除。
+- 把应用拖入中心旋涡，松手后请求正常退出。
+- 拖入文件可通过 AirDrop 共享，继续停留会显示“移到废纸篓”。
 - 可调卡片尺寸/材质，支持开机自启动与菜单栏控制。
 
 ### 安装方式
@@ -148,14 +148,14 @@ brew install --cask orbit
 ```
 
 ### 源码
-完整源码已公开，用 Xcode 打开 `Orbit.xcodeproj` 即可构建，也可直接使用 Releases 里的 `.dmg`。
+用 Xcode 打开 `Orbit.xcodeproj` 即可构建。若缺少 Metal 编译器，请在 Xcode 设置的 Components 中安装 Metal Toolchain。
 
 ### 安装
 1) 从 Releases 下载最新 `.dmg`。
 2) 打开 DMG，将 `Orbit.app` 拖入 Applications。
 3) 打开 Orbit。应用已使用 Developer ID 签名并通过 Apple 公证，可以直接打开。
 4) 权限: 在 System Settings -> Privacy & Security 授予 Accessibility
-   (如提示 Input Monitoring 也请授权)，授权后重启 Orbit。
+   (如提示 Input Monitoring 也请授权)，授权后切换回其他应用，Orbit 会重新尝试监听。
 5) 从 1.6 或更早版本升级: Orbit 使用了新的签名，请在 System Settings -> Privacy & Security ->
    Accessibility 中用 "-" 删除旧的 Orbit，再重新添加。
 6) 卸载: 退出 Orbit，删除 `Applications/Orbit.app`。如需清除数据，删除
@@ -167,12 +167,12 @@ brew install --cask orbit
 - AirDrop 需要兼容设备并开启 Wi-Fi/蓝牙。
 
 ### 使用方式
-- 长按触发键，在鼠标处呼出 Orbit。
-- 悬停或点击卡片切换应用，按 Enter 确认。
-- Tab/方向键循环，数字 1-9 快速定位，字母按首字母匹配。
-- 拖动应用到中心可退出应用。
-- 拖入文件到中心触发 AirDrop，继续停留会转为删除。
-- 右键菜单栏图标可进入设置或退出。
+- 默认长按 Option 呼出圆环。也可以设置双击后按住修饰键，或录制自定义快捷键。单独绑定 F 功能键时，松手后圆环会保持打开。
+- 松开触发修饰键、点击卡片或按 Enter 确认。按 Esc 取消选择。
+- Cmd+Tab 首选最近使用的可切换应用。Tab、方向键和首字母可跨页选择，数字 1–9 对应当前页的卡片。
+- 点击菜单栏的 Orbit 图标或重新打开 Orbit 即可进入设置。可以排除应用，也可以让指定的运行中应用在没有窗口时仍然显示。
+- 轻按 Shift 切到剪贴板环，点击卡片粘贴到原应用，按 C 只复制。需要使用官方签名的 Orbit，并运行支持桥接协议 2 的 Deck。遇到更新提示时请先更新 Deck。
+- 卡片进入旋涡后会轻颤，松手前拖回外圈可取消。开启“减弱动态效果”后，旋涡静止，卡片淡出。文件和剪贴板条目可在 AirDrop 提示出现时松手共享，继续停留至显示“移到废纸篓”或“删除”后松手才会执行对应操作。
 
 ## 支持作者
 

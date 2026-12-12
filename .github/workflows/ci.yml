@@ -29,6 +29,10 @@ jobs:
           sw_vers
           xcodebuild -version
           xcrun swiftc --version
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent metalToolchain
+          fi
+          xcrun metal --version
 
       - name: Build universal Release app
         run: |
@@ -36,9 +40,12 @@ jobs:
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/orbit-release" \
             'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build \
             2>&1 | tee "$RUNNER_TEMP/orbit-results/release.log"
-          binary="$RUNNER_TEMP/orbit-release/Build/Products/Release/Orbit.app/Contents/MacOS/Orbit"
-          xcrun lipo "$binary" -verify_arch arm64
-          xcrun lipo "$binary" -verify_arch x86_64
+          contents="$RUNNER_TEMP/orbit-release/Build/Products/Release/Orbit.app/Contents"
+          xcrun lipo "$contents/MacOS/Orbit" -verify_arch arm64
+          xcrun lipo "$contents/MacOS/Orbit" -verify_arch x86_64
+          test -s "$contents/Resources/default.metallib"
+          test "$(plutil -extract LSUIElement raw "$contents/Info.plist")" = true
+          test "$(plutil -extract CFBundleIconName raw "$contents/Info.plist")" = Orbit
 
       - name: Build Debug test targets
         run: |
@@ -50,13 +57,15 @@ jobs:
       - name: Run unit and UI tests
         run: |
           failed=0
-          for baseline in OrbitTests:14 OrbitUITests:3; do
+          # System-wide key injection is opt-in on a Mac with preauthorized Accessibility access.
+          for baseline in OrbitTests:118 OrbitUITests:9; do
             target="${baseline%:*}"
             minimum="${baseline#*:}"
             result="$RUNNER_TEMP/orbit-results/$target.xcresult"
             xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Debug \
               -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/orbit-tests" \
               -parallel-testing-enabled NO "-only-testing:$target" -resultBundlePath "$result" \
+              -skip-testing:OrbitUITests/OrbitGlobalHotKeyTests \
               CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- test-without-building \
               2>&1 | tee "$RUNNER_TEMP/orbit-results/$target.log" || failed=1
 

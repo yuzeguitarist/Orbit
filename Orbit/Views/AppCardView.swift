@@ -298,7 +298,7 @@ struct AppCardView: View {
             windowCenter: windowCenter,
             windowBounds: windowBounds,
             dragCoordinateSpaceName: dragCoordinateSpaceName,
-            dropActivationRadius: OrbitConfig.blackHoleActivationRadius,
+            dropActivationRadius: OrbitConfig.vortexActivationRadius,
             usesLiquidGlass: usesLiquidGlass
         ) {
             VStack(spacing: 4) {

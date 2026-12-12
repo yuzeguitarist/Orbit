@@ -16,18 +16,16 @@ final class OrbitRingCoordinator: ObservableObject {
         case clipboard
     }
 
-    @Published var mode: Mode = .apps
+    @Published private(set) var mode: Mode = .apps
 
     let appViewModel = OrbitViewModel()
-    let clipboardViewModel = ClipboardRingViewModel()
+    let clipboardViewModel: ClipboardRingViewModel
+    private var destination: Mode?
 
-    private(set) var isTransitioning = false
-    private var pendingMode: Mode?
-    private var presentationID = UUID()
-    private var transitionID = UUID()
+    var isTransitioning: Bool { destination != nil }
 
-    var currentPresentationID: UUID {
-        presentationID
+    init(clipboardViewModel: ClipboardRingViewModel = ClipboardRingViewModel()) {
+        self.clipboardViewModel = clipboardViewModel
     }
 
     func prepareForShow(
@@ -36,99 +34,58 @@ final class OrbitRingCoordinator: ObservableObject {
         excludingProcessIdentifier: pid_t? = nil,
         autoSelectFirstApp: Bool = false
     ) {
-        presentationID = UUID()
-        transitionID = UUID()
-        isTransitioning = false
-        pendingMode = nil
+        destination = nil
         mode = .apps
-        appViewModel.resetPresentationState()
         appViewModel.setContextAppId(contextAppId)
         appViewModel.refreshApps(excludingProcessIdentifier: excludingProcessIdentifier)
         if autoSelectFirstApp, appViewModel.appCount > 0 {
             appViewModel.selectByIndex(0)
         }
         appViewModel.setAnchorPosition(location)
+        clipboardViewModel.invalidatePendingShare()
         clipboardViewModel.resetState()
+        appViewModel.startExpandAnimation()
     }
 
     func resetAfterDismiss() {
-        presentationID = UUID()
-        transitionID = UUID()
-        isTransitioning = false
-        pendingMode = nil
+        destination = nil
         mode = .apps
         appViewModel.resetPresentationState()
         clipboardViewModel.resetState()
     }
 
     func toggleMode() {
-        if isTransitioning {
-            pendingMode = mode == .apps ? .clipboard : .apps
+        // While the current ring folds, each Shift press flips the intended destination.
+        if let destination {
+            self.destination = destination == .apps ? .clipboard : .apps
             return
+        }
+
+        let finish: () -> Void = { [weak self] in
+            guard let self, let destination = self.destination else { return }
+            if destination == .clipboard && self.mode == .clipboard {
+                // Starting the collapse cancelled the previous read.
+                self.clipboardViewModel.loadItemsForRing()
+            }
+            self.mode = destination
+            self.destination = nil
+            switch destination {
+            case .apps:
+                self.clipboardViewModel.resetState()
+                self.appViewModel.startExpandAnimation()
+            case .clipboard:
+                self.clipboardViewModel.activatePresentation()
+            }
         }
 
         switch mode {
         case .apps:
-            switchToClipboard()
+            destination = .clipboard
+            clipboardViewModel.loadItemsForRing()
+            appViewModel.startCollapseAnimation(completion: finish)
         case .clipboard:
-            switchToApps()
-        }
-    }
-
-    func switchToClipboard() {
-        guard mode == .apps, !isTransitioning else { return }
-        let currentPresentationID = presentationID
-        let currentTransitionID = UUID()
-        transitionID = currentTransitionID
-        isTransitioning = true
-
-        clipboardViewModel.deactivatePresentation()
-        clipboardViewModel.loadItemsForRing()
-
-        appViewModel.startCollapseAnimation { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.presentationID == currentPresentationID else { return }
-                guard self.transitionID == currentTransitionID else { return }
-                self.mode = .clipboard
-                self.clipboardViewModel.activatePresentation()
-                self.finishTransition()
-            }
-        }
-    }
-
-    func switchToApps() {
-        guard mode == .clipboard, !isTransitioning else { return }
-        let currentPresentationID = presentationID
-        let currentTransitionID = UUID()
-        transitionID = currentTransitionID
-        isTransitioning = true
-
-        clipboardViewModel.deactivatePresentation()
-
-        clipboardViewModel.startCollapseAnimation { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.presentationID == currentPresentationID else { return }
-                guard self.transitionID == currentTransitionID else { return }
-                self.mode = .apps
-                self.finishTransition()
-            }
-        }
-    }
-
-    private func finishTransition() {
-        isTransitioning = false
-        guard let pending = pendingMode, pending != mode else {
-            pendingMode = nil
-            return
-        }
-        pendingMode = nil
-        switch pending {
-        case .apps:
-            switchToApps()
-        case .clipboard:
-            switchToClipboard()
+            destination = .apps
+            clipboardViewModel.startCollapseAnimation(completion: finish)
         }
     }
 }
