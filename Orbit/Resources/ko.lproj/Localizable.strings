@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- %@를 한 번 누르고 놓은 뒤 다시 길게 눌러 앱 전환기 열기";
 
 "settings.hover_feedback" = "카드에 포인터를 올릴 때 햅틱 피드백 제공";
-"settings.hide_menu_icon" = "메뉴 막대 아이콘 가리기";
-"settings.hide_menu_icon_hint" = "응용 프로그램에서 Orbit을 다시 열면 설정에 접근할 수 있습니다.";
 "ring.previous_page" = "이전 페이지";
 "ring.next_page" = "다음 페이지";
 "ring.no_apps" = "다른 앱 없음";

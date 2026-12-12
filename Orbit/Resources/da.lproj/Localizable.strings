@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- Dobbelttryk og hold %@ nede for at åbne app-omskifteren";
 
 "settings.hover_feedback" = "Haptisk feedback, når markøren føres over kort";
-"settings.hide_menu_icon" = "Skjul symbolet på menulinjen";
-"settings.hide_menu_icon_hint" = "Åbn Orbit igen fra Programmer for at gå til indstillingerne.";
 "ring.previous_page" = "Forrige side";
 "ring.next_page" = "Næste side";
 "ring.no_apps" = "Ingen andre apps";

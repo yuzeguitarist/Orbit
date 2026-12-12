@@ -77,7 +77,7 @@ Or use the packaged `.dmg` from Releases.
 - Hold Option by default, or configure a double-tap-and-hold gesture or a custom shortcut. An F key on its own keeps Orbit open until you choose a card or dismiss it.
 - Release the trigger modifier, click a card or press Enter to confirm. Esc cancels the selection.
 - Cmd+Tab starts with the most recently used eligible app. Tab, the arrow keys and initials work across pages. Numbers 1–9 select a card on the current page.
-- In Settings, exclude apps or keep selected running apps available even without a window. If you hide the menu bar icon, reopen Orbit from Applications to reach Settings.
+- Open Settings from the Orbit menu bar icon or by reopening Orbit. Exclude apps or keep selected running apps available even without a window.
 - Tap Shift to switch to the clipboard ring. Click to paste into the original app or press C to copy. This requires an officially signed Orbit and a running Deck with bridge protocol 2. Update Deck first if prompted.
 - A card trembles when it reaches the vortex. Drag it back out before releasing to cancel. For files and clipboard items, release over AirDrop to share. Wait for the trash or delete label to remove the item instead.
 
@@ -170,7 +170,7 @@ brew install --cask orbit
 - 默认长按 Option 呼出圆环。也可以设置双击后按住修饰键，或录制自定义快捷键。单独绑定 F 功能键时，松手后圆环会保持打开。
 - 松开触发修饰键、点击卡片或按 Enter 确认。按 Esc 取消选择。
 - Cmd+Tab 首选最近使用的可切换应用。Tab、方向键和首字母可跨页选择，数字 1–9 对应当前页的卡片。
-- 设置中可以排除应用，也可以让指定的运行中应用在没有窗口时仍然显示。隐藏菜单栏图标后，从“应用程序”重新打开 Orbit 即可进入设置。
+- 点击菜单栏的 Orbit 图标或重新打开 Orbit 即可进入设置。可以排除应用，也可以让指定的运行中应用在没有窗口时仍然显示。
 - 轻按 Shift 切到剪贴板环，点击卡片粘贴到原应用，按 C 只复制。需要使用官方签名的 Orbit，并运行支持桥接协议 2 的 Deck。遇到更新提示时请先更新 Deck。
 - 卡片进入旋涡后会轻颤，松手前拖回外圈可取消。开启“减弱动态效果”后，旋涡静止，卡片淡出。文件和剪贴板条目可在 AirDrop 提示出现时松手共享，继续停留至显示“移到废纸篓”或“删除”后松手才会执行对应操作。
 

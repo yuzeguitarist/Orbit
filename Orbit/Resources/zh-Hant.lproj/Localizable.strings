@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- 按兩下並按住 %@ 呼出應用程式切換器";
 
 "settings.hover_feedback" = "游標移至卡片時提供觸覺回饋";
-"settings.hide_menu_icon" = "隱藏選單列圖示";
-"settings.hide_menu_icon_hint" = "從「應用程式」重新打開 Orbit 即可進入設定。";
 "ring.previous_page" = "上一頁";
 "ring.next_page" = "下一頁";
 "ring.no_apps" = "沒有其他應用程式";

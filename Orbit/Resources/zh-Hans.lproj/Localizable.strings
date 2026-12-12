@@ -96,8 +96,6 @@
 "settings.usage.line1.double" = "- 双击并按住 %@ 呼出应用切换器";
 
 "settings.hover_feedback" = "悬停选中卡片时提供触觉反馈";
-"settings.hide_menu_icon" = "隐藏菜单栏图标";
-"settings.hide_menu_icon_hint" = "从“应用程序”重新打开 Orbit 即可进入设置。";
 "ring.previous_page" = "上一页";
 "ring.next_page" = "下一页";
 "ring.no_apps" = "没有其他应用";

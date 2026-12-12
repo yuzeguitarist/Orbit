@@ -96,8 +96,6 @@
 "settings.usage.line1.double" = "- %@ を 2 回押して長押しするとアプリスイッチャーを開きます";
 
 "settings.hover_feedback" = "カードにポインタを合わせたときに触覚フィードバックを送る";
-"settings.hide_menu_icon" = "メニューバーアイコンを隠す";
-"settings.hide_menu_icon_hint" = "「アプリケーション」から Orbit を開き直すと、設定を表示できます。";
 "ring.previous_page" = "前のページ";
 "ring.next_page" = "次のページ";
 "ring.no_apps" = "ほかのアプリはありません";

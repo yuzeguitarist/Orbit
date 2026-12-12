@@ -96,8 +96,6 @@
 "settings.usage.line1.double" = "- Double-tap and hold %@ to open the app switcher";
 
 "settings.hover_feedback" = "Haptic feedback when hovering over cards";
-"settings.hide_menu_icon" = "Hide the menu bar icon";
-"settings.hide_menu_icon_hint" = "Reopen Orbit from Applications to access settings.";
 "ring.previous_page" = "Previous page";
 "ring.next_page" = "Next page";
 "ring.no_apps" = "No other apps";

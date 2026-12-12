@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- %@ zweimal drücken und halten, um den App-Umschalter zu öffnen";
 
 "settings.hover_feedback" = "Haptisches Feedback beim Bewegen über Karten";
-"settings.hide_menu_icon" = "Menüleistensymbol ausblenden";
-"settings.hide_menu_icon_hint" = "Öffne Orbit erneut über „Programme“, um die Einstellungen aufzurufen.";
 "ring.previous_page" = "Vorherige Seite";
 "ring.next_page" = "Nächste Seite";
 "ring.no_apps" = "Keine weiteren Apps";

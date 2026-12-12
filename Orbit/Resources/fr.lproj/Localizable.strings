@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- Appuyez deux fois sur %@ et maintenez pour ouvrir le sélecteur d'applications";
 
 "settings.hover_feedback" = "Retour haptique au survol des cartes";
-"settings.hide_menu_icon" = "Masquer l’icône dans la barre des menus";
-"settings.hide_menu_icon_hint" = "Rouvrez Orbit depuis Applications pour accéder aux réglages.";
 "ring.previous_page" = "Page précédente";
 "ring.next_page" = "Page suivante";
 "ring.no_apps" = "Aucune autre app";

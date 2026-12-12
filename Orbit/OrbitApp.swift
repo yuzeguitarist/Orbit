@@ -74,12 +74,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        updateStatusItemVisibility()
-        NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: OrbitConfig.defaults, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateStatusItemVisibility() }
-        }
+        // AppKit may restore a hidden item from a previous launch.
+        statusItem?.isVisible = true
 
         if let button = statusItem?.button {
             let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
@@ -100,11 +96,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-    }
-
-    private func updateStatusItemVisibility() {
-        let visible = !OrbitConfig.defaults.bool(forKey: OrbitConfig.DefaultsKey.hideMenuBarIcon)
-        if statusItem?.isVisible != visible { statusItem?.isVisible = visible }
     }
 
     @objc private func showMenu() {
@@ -245,7 +236,6 @@ struct SettingsView: View {
     @State private var clipboardRingUsesLiquidGlass: Bool = OrbitConfig.clipboardRingUsesLiquidGlass
     @State private var ringAnimationSpeed: Double = OrbitConfig.ringAnimationSpeed
     @ObservedObject private var hotKeyService = HotKeyService.shared
-    @AppStorage(OrbitConfig.DefaultsKey.hideMenuBarIcon, store: OrbitConfig.defaults) private var hideMenuBarIcon = false
     @AppStorage(OrbitConfig.DefaultsKey.hoverFeedback, store: OrbitConfig.defaults) private var hoverFeedback = false
     @State private var launchAtLoginEnabled = false
     @State private var isLaunchAtLoginSupported = LaunchAtLoginManager.isSupported
@@ -374,13 +364,6 @@ struct SettingsView: View {
 
                 Toggle("settings.hover_feedback", isOn: $hoverFeedback)
                     .accessibilityIdentifier("settings.hover_feedback")
-                Toggle("settings.hide_menu_icon", isOn: $hideMenuBarIcon)
-                    .accessibilityIdentifier("settings.hide_menu_icon")
-                if hideMenuBarIcon {
-                    Text("settings.hide_menu_icon_hint")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
 
                 HStack {
                     Text("settings.ring_animation_speed")

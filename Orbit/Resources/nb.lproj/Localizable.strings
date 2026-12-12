@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- Dobbelttrykk og hold %@ inne for å åpne appveksleren";
 
 "settings.hover_feedback" = "Følbar tilbakemelding når pekeren flyttes over kort";
-"settings.hide_menu_icon" = "Skjul symbolet i menylinjen";
-"settings.hide_menu_icon_hint" = "Åpne Orbit på nytt fra Programmer for å gå til innstillingene.";
 "ring.previous_page" = "Forrige side";
 "ring.next_page" = "Neste side";
 "ring.no_apps" = "Ingen andre apper";

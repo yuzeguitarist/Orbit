@@ -70,30 +70,21 @@ final class OrbitSettingsTests: OrbitUITestCase {
         XCTAssertTrue(hint.exists)
     }
 
-    func testHoverFeedbackAndHiddenMenuIconPersist() {
+    func testHoverFeedbackPersistsWithoutAMenuBarVisibilityControl() {
         let scroll = app.windows["Settings"].scrollViews.firstMatch
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         scroll.scroll(byDeltaX: 0, deltaY: -scroll.frame.height)
         let feedback = app.descendants(matching: .any)["settings.hover_feedback"]
-        let hide = app.descendants(matching: .any)["settings.hide_menu_icon"]
-        let hint = app.staticTexts["Reopen Orbit from Applications to access settings."]
-        XCTAssertFalse(hint.exists)
-        for toggle in [feedback, hide] {
-            XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            XCTAssertEqual(toggle.value as? NSNumber, 0)
-            toggle.click()
-            XCTAssertEqual(toggle.value as? NSNumber, 1)
-        }
-        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertTrue(feedback.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["settings.hide_menu_icon"].exists)
+        XCTAssertEqual(feedback.value as? NSNumber, 0)
+        feedback.click()
+        XCTAssertEqual(feedback.value as? NSNumber, 1)
         relaunch()
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         scroll.scroll(byDeltaX: 0, deltaY: -scroll.frame.height)
-        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertTrue(feedback.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(feedback.value as? NSNumber, 1)
-        XCTAssertEqual(hide.value as? NSNumber, 1)
-        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        hide.click()
-        XCTAssertTrue(hint.waitForNonExistence(timeout: 5))
     }
 
     func testDisabledTriggerDisablesGestureControls() {

@@ -95,8 +95,6 @@
 "settings.usage.line1.double" = "- Duoble premu kaj tenu %@ por malfermi la aplikaĵan ŝaltilon";
 
 "settings.hover_feedback" = "Tuŝa retrosciigo kiam la montrilo pasas super karto";
-"settings.hide_menu_icon" = "Kaŝi la piktogramon en la menubreto";
-"settings.hide_menu_icon_hint" = "Remalfermu Orbit el Aplikaĵoj por atingi la agordojn.";
 "ring.previous_page" = "Antaŭa paĝo";
 "ring.next_page" = "Sekva paĝo";
 "ring.no_apps" = "Neniu alia aplikaĵo";

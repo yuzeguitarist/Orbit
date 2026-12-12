@@ -232,7 +232,6 @@ struct OrbitConfig {
         static let lockRingItemsUpright = "orbit.lockRingItemsUpright"
         static let clipboardRingUsesLiquidGlass = "orbit.clipboardRingUsesLiquidGlass"
         static let ringAnimationSpeed = "orbit.ringAnimationSpeed"
-        static let hideMenuBarIcon = "orbit.hideMenuBarIcon"
         static let hoverFeedback = "orbit.hoverFeedback"
     }
 
