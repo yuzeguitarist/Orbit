@@ -18,15 +18,14 @@ struct OrbitCardView<Content: View>: View {
     let windowBounds: CGRect
     let dragCoordinateSpaceName: String
     let dropActivationRadius: CGFloat
+    let vortexActive: Bool
     let usesLiquidGlass: Bool
     let content: Content
 
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var shakeOffset: CGFloat = 0
-    @State private var shakeTimer: Timer?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var isDragActive = false
     @State private var constrainedOffset: CGSize = .zero
     @State private var lastTranslation: CGSize = .zero
 
@@ -55,6 +54,13 @@ struct OrbitCardView<Content: View>: View {
         return .white
     }
 
+    // Keep the glass legible as the dark mouth fills its backdrop.
+    private var glassBaseOpacity: Double {
+        guard vortexActive, dragState != .idle else { return 0 }
+        let distance = distanceToCenter(with: dragState.offset)
+        return min(0.68, max(0, 1 - distance / (cardSize.vortexSize * 0.4)))
+    }
+
     private var cardBorderColor: Color {
         if isDarkCard {
             return isSelected ? Color(white: 0.9) : Color(white: 0.35)
@@ -75,15 +81,6 @@ struct OrbitCardView<Content: View>: View {
 
     private var cardShadowYOffset: CGFloat {
         isSelected ? 6 : 4
-    }
-
-    private var isUsingLiquidGlass: Bool {
-        if usesLiquidGlass {
-            if #available(macOS 26.0, *) {
-                return true
-            }
-        }
-        return false
     }
 
     // Hide non-selected cards while they are still stacked at the origin.
@@ -113,7 +110,8 @@ struct OrbitCardView<Content: View>: View {
         windowCenter: CGPoint,
         windowBounds: CGRect,
         dragCoordinateSpaceName: String,
-        dropActivationRadius: CGFloat = OrbitConfig.blackHoleActivationRadius,
+        dropActivationRadius: CGFloat = OrbitConfig.vortexActivationRadius,
+        vortexActive: Bool = true,
         usesLiquidGlass: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
@@ -127,6 +125,7 @@ struct OrbitCardView<Content: View>: View {
         self.windowBounds = windowBounds
         self.dragCoordinateSpaceName = dragCoordinateSpaceName
         self.dropActivationRadius = dropActivationRadius
+        self.vortexActive = vortexActive
         self.usesLiquidGlass = usesLiquidGlass
         self.content = content()
     }
@@ -139,18 +138,14 @@ struct OrbitCardView<Content: View>: View {
         return sqrt(dx * dx + dy * dy)
     }
 
-    private var blackHoleDirection: Double {
-        let dx = windowCenter.x - originalPosition.x
-        let dy = windowCenter.y - originalPosition.y
-        return atan2(Double(dy), Double(dx))
-    }
-
-    private var shakeRotation: Double {
-        (dragState == .nearBlackHole(offset: .zero) || isNearDropTarget) ? Double(shakeOffset) : 0
-    }
-
-    private var appliedRotation: Double {
-        rotation + shakeRotation
+    private var dragScale: CGFloat {
+        guard !reduceMotion, dragState != .idle else { return isSelected ? 1.1 : 1 }
+        let distance = distanceToCenter(with: dragState.offset)
+        // Even the largest card should leave the mouth visible around its edges.
+        let minimum = min(0.39, 54 / cardWidth)
+        let reach = max(1.65 * dropActivationRadius, 0.7 * cardWidth)
+        let fraction = min(1, distance / reach)
+        return minimum + (1 - minimum) * fraction * fraction * (3 - 2 * fraction)
     }
 
     var body: some View {
@@ -169,105 +164,70 @@ struct OrbitCardView<Content: View>: View {
         }
         .frame(width: cardWidth, height: cardHeight)
         .shadow(color: cardShadowColor, radius: cardShadowRadius, x: 0, y: cardShadowYOffset)
-        .rotationEffect(.degrees(appliedRotation))
-        .scaleEffect(isSelected ? 1.1 : 1.0)
+        .contentShape(cardShape)
+        .rotationEffect(.degrees(rotation))
+        .scaleEffect(dragScale)
         .opacity(visibilityOpacity)
-        .allowsHitTesting(visibilityOpacity > 0.01)
-        .pixelDissolve(progress: dissolveProgress, blackHoleDirection: blackHoleDirection)
+        .allowsHitTesting(visibilityOpacity > 0.01 && !dragState.isDissolving)
+        .modifier(VortexCaptureModifier(
+            progress: dissolveProgress,
+            origin: originalPosition,
+            dragOffset: dragState.offset,
+            center: windowCenter,
+            captureRadius: vortexActive && dragState != .idle ? dropActivationRadius : 0,
+            reduceMotion: reduceMotion
+        ))
         .animation(.spring(response: 0.15, dampingFraction: 0.8), value: isSelected)
         .gesture(dragGesture)
-        .onChange(of: dragState) { _, newState in
-            handleDragStateChange(newState)
-        }
-        .onDisappear {
-            stopShakeAnimation()
-            resetDragTracking()
-        }
-    }
-
-    private var isNearDropTarget: Bool {
-        if case .nearBlackHole = dragState {
-            return true
-        }
-        return false
+        .onDisappear { resetDragTracking() }
     }
 
     @ViewBuilder
     private func cardSurface(cardShape: ArcTrapezoidShape) -> some View {
-        if usesLiquidGlass {
-            if #available(macOS 26.0, *) {
-                liquidGlassSurface(cardShape: cardShape)
-            } else {
-                cardShape
-                    .fill(cardBackgroundColor)
-            }
+        if #available(macOS 26, *), usesLiquidGlass {
+            Color.clear
+                .glassEffect(.regular, in: cardShape)
+                .clipShape(cardShape)
+            // A fill inside the glass can be clipped to one corner as the card shrinks.
+            cardShape.fill(cardBackgroundColor.opacity(glassBaseOpacity))
         } else {
-            cardShape
-                .fill(cardBackgroundColor)
+            cardShape.fill(cardBackgroundColor)
         }
-    }
-
-    @available(macOS 26.0, *)
-    private func liquidGlassSurface(cardShape: ArcTrapezoidShape) -> some View {
-        Color.clear
-            .glassEffect(Glass.regular, in: cardShape)
-            .clipShape(cardShape)
     }
 
     private var dragGesture: some Gesture {
         DragGesture(coordinateSpace: .named(dragCoordinateSpaceName))
             .onChanged { value in
-                if !isDragActive {
-                    isDragActive = true
-                    constrainedOffset = dragState.offset
-                    lastTranslation = .zero
-                }
-
-                let delta = CGSize(
-                    width: value.translation.width - lastTranslation.width,
-                    height: value.translation.height - lastTranslation.height
-                )
-                lastTranslation = value.translation
-
-                let adjustedDelta = applyEdgeResistance(to: delta, currentOffset: constrainedOffset)
-                constrainedOffset = CGSize(
-                    width: constrainedOffset.width + adjustedDelta.width,
-                    height: constrainedOffset.height + adjustedDelta.height
-                )
-                constrainedOffset = clampOffsetToBounds(constrainedOffset)
-
-                let offset = constrainedOffset
-                let distance = distanceToCenter(with: offset)
-
-                if distance < dropActivationRadius {
-                    if !isNearDropTarget {
-                        dragState = .nearBlackHole(offset: offset)
-                        startShakeAnimation()
-                    } else {
-                        dragState = .nearBlackHole(offset: offset)
-                    }
-                } else {
-                    if isNearDropTarget {
-                        stopShakeAnimation()
-                    }
-                    dragState = .dragging(offset: offset)
-                }
+                let offset = updateOffset(translation: value.translation)
+                dragState = distanceToCenter(with: offset) < dropActivationRadius
+                    ? .nearVortex(offset: offset)
+                    : .dragging(offset: offset)
             }
-            .onEnded { _ in
-                let offset = constrainedOffset
-                let distance = distanceToCenter(with: offset)
-
-                stopShakeAnimation()
+            .onEnded { value in
+                let offset = updateOffset(translation: value.translation)
                 resetDragTracking()
-
-                if distance < dropActivationRadius {
-                    dragState = .releasedInBlackHole(offset: offset)
+                if distanceToCenter(with: offset) < dropActivationRadius {
+                    dragState = .releasedInVortex(offset: offset)
                 } else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                         dragState = .idle
                     }
                 }
             }
+    }
+
+    private func updateOffset(translation: CGSize) -> CGSize {
+        let delta = CGSize(
+            width: translation.width - lastTranslation.width,
+            height: translation.height - lastTranslation.height
+        )
+        lastTranslation = translation
+        let adjusted = applyEdgeResistance(to: delta, currentOffset: constrainedOffset)
+        constrainedOffset = clampOffsetToBounds(CGSize(
+            width: constrainedOffset.width + adjusted.width,
+            height: constrainedOffset.height + adjusted.height
+        ))
+        return constrainedOffset
     }
 
     private func applyEdgeResistance(to delta: CGSize, currentOffset: CGSize) -> CGSize {
@@ -341,38 +301,7 @@ struct OrbitCardView<Content: View>: View {
     }
 
     private func resetDragTracking() {
-        isDragActive = false
         constrainedOffset = .zero
         lastTranslation = .zero
-    }
-
-    private func startShakeAnimation() {
-        shakeTimer?.invalidate()
-        shakeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
-            Task { @MainActor in
-                withAnimation(.linear(duration: 0.05)) {
-                    shakeOffset = shakeOffset > 0 ? -3 : 3
-                }
-            }
-        }
-    }
-
-    private func stopShakeAnimation() {
-        shakeTimer?.invalidate()
-        shakeTimer = nil
-        withAnimation(.linear(duration: 0.05)) {
-            shakeOffset = 0
-        }
-    }
-
-    private func handleDragStateChange(_ newState: CardDragState) {
-        switch newState {
-        case .nearBlackHole:
-            if shakeTimer == nil {
-                startShakeAnimation()
-            }
-        case .idle, .dragging, .releasedInBlackHole, .dissolving:
-            stopShakeAnimation()
-        }
     }
 }

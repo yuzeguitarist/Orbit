@@ -32,20 +32,23 @@ final class ClipboardRingViewModel: ObservableObject {
     @Published var airDropIndicatorState: AirDropIndicatorState = .hidden
     @Published var loadState: LoadState = .idle
 
-    var onLoadFailure: (() -> Void)?
-
     private var isPresentationActive = false
     private var pendingStartAnimation = false
     private var loadRequestId = UUID()
+    private var loadTask: Task<Void, Never>?
+    private var copyTask: Task<Void, Never>?
+    private var requiresExplicitSelection = false
     private var animationSequenceId = UUID()
     private var dissolveSequenceIds: [String: UUID] = [:]
-    private var dropTransitionSequenceId = UUID()
-
-    private var airDropToBlackHoleTimer: Timer?
+    private var deferredCollapse: (speed: Double, completion: () -> Void)?
+    private let dropTimer = CenterDropTimer()
     private var activeDropId: String?
 
-    private let bridgeClient = OrbitBridgeClient.shared
-    private let decoder = JSONDecoder()
+    private let bridgeClient: OrbitBridgeClient
+
+    init(bridgeClient: OrbitBridgeClient = .shared) {
+        self.bridgeClient = bridgeClient
+    }
 
     private var visibleCount: Int {
         min(items.count, Self.maxVisibleCards)
@@ -56,21 +59,69 @@ final class ClipboardRingViewModel: ObservableObject {
         return items[selectedIndex]
     }
 
+    var canCommitOnRelease: Bool {
+        loadState == .loaded && !requiresExplicitSelection && actionableSelection != nil
+    }
+
+    var canSwitchRing: Bool {
+        dissolveSequenceIds.isEmpty && !cardDragStates.values.contains(where: \.isDragging)
+    }
+
+    private var canSelectItem: Bool {
+        isPresentationActive && copyTask == nil && cardDragStates.isEmpty
+    }
+
+    private var actionableSelection: OrbitClipboardSummary? {
+        canSelectItem ? selectedItem : nil
+    }
+
     func loadItemsForRing() {
-        loadRequestId = UUID()
+        clearItems()
         loadState = .loading
-        pendingStartAnimation = false
-        fetchItems(attempt: 0, requestId: loadRequestId)
+        loadTask = Task { [weak self, bridgeClient] in
+            do {
+                let items = try await bridgeClient.fetchRecentItems(limit: Self.maxVisibleCards)
+                guard let self, !Task.isCancelled else { return }
+                self.items = items
+                guard !items.isEmpty else {
+                    self.loadState = .empty
+                    return
+                }
+                self.selectedIndex = 0
+                self.loadState = .loaded
+                if self.isPresentationActive {
+                    self.startExpandAnimation()
+                } else {
+                    self.pendingStartAnimation = true
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.loadState = .failed(error.localizedDescription)
+            }
+        }
     }
 
     func resetState() {
+        isPresentationActive = false
+        clearItems()
+    }
+
+    private func clearItems() {
+        cancelPendingRequests()
         loadRequestId = UUID()
         items = []
         selectedIndex = -1
         loadState = .idle
-        isPresentationActive = false
+        requiresExplicitSelection = false
         pendingStartAnimation = false
         resetAnimationState()
+    }
+
+    private func cancelPendingRequests() {
+        loadTask?.cancel()
+        loadTask = nil
+        copyTask?.cancel()
+        copyTask = nil
     }
 
     func activatePresentation() {
@@ -83,6 +134,8 @@ final class ClipboardRingViewModel: ObservableObject {
 
     func deactivatePresentation() {
         isPresentationActive = false
+        cancelPendingRequests()
+        if let activeDropId, dissolveSequenceIds[activeDropId] == nil { resetDropIndicator() }
     }
 
     func startExpandAnimation() {
@@ -118,68 +171,13 @@ final class ClipboardRingViewModel: ObservableObject {
         }
     }
 
-    private func fetchItems(attempt: Int, requestId: UUID) {
-        bridgeClient.fetchRecentItems(limit: Self.maxVisibleCards) { [weak self] result in
-            guard let self else { return }
-            let decodedResult: Result<[OrbitClipboardSummary], Error>
-            let failurePrefix: String?
-
-            switch result {
-            case .success(let data):
-                do {
-                    decodedResult = .success(try JSONDecoder().decode([OrbitClipboardSummary].self, from: data))
-                    failurePrefix = nil
-                } catch {
-                    decodedResult = .failure(error)
-                    failurePrefix = "ClipboardRingViewModel: Failed to decode items"
-                }
-            case .failure(let error):
-                decodedResult = .failure(error)
-                failurePrefix = "ClipboardRingViewModel: Failed to fetch items"
-            }
-
-            Task { @MainActor in
-                guard self.loadRequestId == requestId else { return }
-
-                switch decodedResult {
-                case .success(let decodedItems):
-                    self.items = decodedItems
-                case .failure(let error):
-                    if let failurePrefix {
-                        print("\(failurePrefix): \(error)")
-                    }
-                    self.items = []
-                    if attempt == 0 {
-                        self.fetchItems(attempt: 1, requestId: requestId)
-                        return
-                    }
-                    self.loadState = .failed(error.localizedDescription)
-                    self.onLoadFailure?()
-                    return
-                }
-
-                if self.items.isEmpty {
-                    self.selectedIndex = -1
-                    self.loadState = .empty
-                    self.resetAnimationState()
-                    self.pendingStartAnimation = false
-                    self.onLoadFailure?()
-                    return
-                }
-
-                self.selectedIndex = 0
-                self.loadState = .loaded
-                self.resetAnimationState()
-                if self.isPresentationActive {
-                    self.startExpandAnimation()
-                } else {
-                    self.pendingStartAnimation = true
-                }
-            }
-        }
-    }
-
     func startCollapseAnimation(speed: Double = 1.0, completion: @escaping () -> Void) {
+        deactivatePresentation()
+        // A pending Deck request also marks the card as dissolving. Only wait for a running animation.
+        if !dissolveSequenceIds.isEmpty {
+            deferredCollapse = (speed, completion)
+            return
+        }
         let animationSequenceId = UUID()
         self.animationSequenceId = animationSequenceId
         isFullyExpanded = false
@@ -262,62 +260,57 @@ final class ClipboardRingViewModel: ObservableObject {
 
     func selectNext() {
         guard !items.isEmpty else { return }
-        if selectedIndex < 0 {
-            selectedIndex = 0
-            return
-        }
-        selectedIndex = (selectedIndex + 1) % items.count
+        selectByIndex((selectedIndex + 1) % items.count)
     }
 
     func selectPrevious() {
         guard !items.isEmpty else { return }
-        if selectedIndex < 0 {
-            selectedIndex = items.count - 1
-            return
-        }
-        selectedIndex = (selectedIndex - 1 + items.count) % items.count
+        selectByIndex((max(selectedIndex, 0) - 1 + items.count) % items.count)
     }
 
     func selectByNumber(_ number: Int) {
-        let index = number - 1
-        guard index >= 0 && index < min(Self.maxVisibleCards, items.count) else { return }
-        selectedIndex = index
+        guard number > 0 && number <= visibleCount else { return }
+        selectByIndex(number - 1)
     }
 
     func selectByIndex(_ index: Int) {
-        guard index >= 0 && index < items.count else { return }
+        guard canSelectItem, items.indices.contains(index) else { return }
+        requiresExplicitSelection = false
+        loadState = .loaded
         selectedIndex = index
     }
 
-    func copySelectedItem(completion: @escaping (Bool) -> Void) {
-        guard let item = selectedItem else {
-            completion(false)
+    func hoverByIndex(_ index: Int) {
+        guard canSelectItem, !requiresExplicitSelection, items.indices.contains(index) else { return }
+        selectedIndex = index
+    }
+
+    func copySelectedItem(completion: @escaping @MainActor (Int?) -> Void) {
+        guard let item = actionableSelection else {
+            completion(nil)
             return
         }
 
-        bridgeClient.copyItem(item.uniqueId) { result in
-            switch result {
-            case .success(let success):
-                completion(success)
-            case .failure(let error):
-                print("ClipboardRingViewModel: Copy failed: \(error)")
-                completion(false)
+        requiresExplicitSelection = true
+        loadState = .loaded
+        copyTask = Task { [weak self, bridgeClient] in
+            do {
+                let changeCount = try await bridgeClient.copyItem(item.uniqueId)
+                guard let self, !Task.isCancelled else { return }
+                self.copyTask = nil
+                completion(changeCount)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.copyTask = nil
+                self.loadState = .failed(error.localizedDescription)
+                completion(nil)
             }
         }
     }
 
     func deleteSelectedItem() {
-        guard let item = selectedItem else { return }
-        let itemId = item.uniqueId
-        deleteItems([itemId])
-        let currentOffset = cardDragStates[itemId]?.offset ?? .zero
-        cardDragStates[itemId] = .dissolving(offset: currentOffset)
-        startDissolveAnimation(for: itemId) { [weak self] in
-            guard let self else { return }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                self.removeItem(withId: itemId)
-            }
-        }
+        guard let item = actionableSelection else { return }
+        deleteItem(item.uniqueId, offset: .zero)
     }
 
     // MARK: - Drag handling
@@ -334,28 +327,36 @@ final class ClipboardRingViewModel: ObservableObject {
         cardDissolveProgress[itemId] ?? 0
     }
 
+    var dropProgress: Double {
+        activeDropId.flatMap { cardDissolveProgress[$0] } ?? 0
+    }
+
+    var isDeletingDrop: Bool {
+        activeDropId.flatMap { cardDragStates[$0] }?.isDissolving == true
+    }
+
     func updateCardDragState(itemId: String, state: CardDragState) {
         let currentState = cardDragStates[itemId] ?? .idle
-        guard !currentState.isEquivalentForRendering(to: state) else { return }
+        guard isPresentationActive, cardDragStates.isEmpty || currentState.isDragging, copyTask == nil,
+              !currentState.isEquivalentForRendering(to: state),
+              items.contains(where: { $0.uniqueId == itemId }) else { return }
+        requiresExplicitSelection = true
+        if state.isDragging, case .failed = loadState { loadState = .loaded }
 
         var transaction = Transaction()
         transaction.disablesAnimations = state.isDragging || currentState.isDragging
         withTransaction(transaction) {
-            cardDragStates[itemId] = state
+            cardDragStates[itemId] = state == .idle ? nil : state
         }
 
         switch state {
-        case .idle:
+        case .idle, .dragging:
             if activeDropId == itemId {
                 resetDropIndicator()
             }
-        case .dragging:
-            if activeDropId == itemId {
-                resetDropIndicator()
-            }
-        case .nearBlackHole:
+        case .nearVortex:
             handleCardNearCenter(itemId: itemId)
-        case .releasedInBlackHole(let offset):
+        case .releasedInVortex(let offset):
             handleCardReleasedInCenter(itemId: itemId, finalOffset: offset)
         case .dissolving:
             break
@@ -368,128 +369,79 @@ final class ClipboardRingViewModel: ObservableObject {
         }
 
         activeDropId = itemId
-
-        if airDropIndicatorState == .hidden {
-            airDropIndicatorState = .airdrop
-            startAirDropToBlackHoleTimer()
+        airDropIndicatorState = .airdrop
+        dropTimer.start { [weak self] state in
+            self?.airDropIndicatorState = state
         }
     }
 
     private func handleCardReleasedInCenter(itemId: String, finalOffset: CGSize) {
-        cancelAirDropToBlackHoleTimer()
-
-        guard let index = items.firstIndex(where: { $0.uniqueId == itemId }) else {
-            resetDropIndicator()
+        guard activeDropId == itemId else {
+            cardDragStates[itemId] = nil
             return
         }
 
-        enum DropAction {
-            case share
-            case delete
-            case none
-        }
-
-        let action: DropAction
+        dropTimer.cancel()
         switch airDropIndicatorState {
-        case .morphingToBlackHole, .blackHole:
-            action = .delete
+        case .vortex:
+            deleteItem(itemId, offset: finalOffset)
+            return
         case .airdrop:
-            action = .share
-        case .hidden:
-            action = .none
+            shareItem(itemId)
+        case .hidden, .morphingToVortex:
+            break
         }
+        resetDropIndicator()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            cardDragStates[itemId] = nil
+        }
+    }
 
-        switch action {
-        case .delete:
-            deleteItems([items[index].uniqueId])
-            airDropIndicatorState = .blackHole
-            cardDragStates[itemId] = .dissolving(offset: finalOffset)
-            startDissolveAnimation(for: itemId) { [weak self] in
-                guard let self else { return }
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                    self.removeItem(withId: itemId)
+    private func shareItem(_ itemId: String) {
+        let requestId = loadRequestId
+        loadState = .loaded
+        Task { [weak self, bridgeClient] in
+            do {
+                let payload = try await bridgeClient.fetchItemPayload(itemId)
+                ClipboardShareService.shared.share(payload: payload) { [weak self] success in
+                    guard !success, let self, self.loadRequestId == requestId else { return }
+                    self.loadState = .failed(OrbitBridgeError.actionFailed.localizedDescription)
                 }
-                if self.activeDropId == itemId {
-                    self.resetDropIndicator()
-                }
-            }
-        case .share:
-            shareItem(at: index)
-            resetDropIndicator()
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                cardDragStates[itemId] = .idle
-            }
-        case .none:
-            resetDropIndicator()
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                cardDragStates[itemId] = .idle
+            } catch {
+                guard let self, self.loadRequestId == requestId else { return }
+                self.loadState = .failed(error.localizedDescription)
             }
         }
     }
 
-    private func shareItem(at index: Int) {
-        let item = items[index]
-        bridgeClient.fetchItemPayload(item.uniqueId) { [weak self] result in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                switch result {
-                case .success(let data):
-                    do {
-                        let payload = try self.decoder.decode(OrbitClipboardPayload.self, from: data)
-                        ClipboardShareService.shared.share(payload: payload) { success in
-                            if !success {
-                                print("ClipboardRingViewModel: Share failed for \(payload.uniqueId)")
-                            }
-                        }
-                    } catch {
-                        print("ClipboardRingViewModel: Failed to decode payload: \(error)")
+    private func deleteItem(_ itemId: String, offset: CGSize) {
+        let requestId = loadRequestId
+        requiresExplicitSelection = true
+        loadState = .loaded
+        cardDragStates[itemId] = .dissolving(offset: offset)
+        Task { [weak self, bridgeClient] in
+            do {
+                try await bridgeClient.deleteItems([itemId])
+                guard let self, self.loadRequestId == requestId, self.isPresentationActive else { return }
+                self.startDissolveAnimation(for: itemId) { [weak self] in
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                        self?.removeItem(withId: itemId)
                     }
-                case .failure(let error):
-                    print("ClipboardRingViewModel: Fetch payload failed: \(error)")
                 }
-            }
-        }
-    }
-
-    private func deleteItems(_ ids: [String]) {
-        bridgeClient.deleteItems(ids) { result in
-            if case .failure(let error) = result {
-                print("ClipboardRingViewModel: Delete failed: \(error)")
-            }
-        }
-    }
-
-    private func startAirDropToBlackHoleTimer() {
-        cancelAirDropToBlackHoleTimer()
-        let dropTransitionSequenceId = UUID()
-        self.dropTransitionSequenceId = dropTransitionSequenceId
-
-        airDropToBlackHoleTimer = Timer.scheduledTimer(
-            withTimeInterval: OrbitConfig.airDropToBlackHoleDelay,
-            repeats: false
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.dropTransitionSequenceId == dropTransitionSequenceId else { return }
-                self.airDropIndicatorState = .morphingToBlackHole
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    guard let self else { return }
-                    guard self.dropTransitionSequenceId == dropTransitionSequenceId else { return }
-                    self.airDropIndicatorState = .blackHole
+            } catch {
+                guard let self, self.loadRequestId == requestId, self.isPresentationActive else { return }
+                if self.activeDropId == itemId { self.resetDropIndicator() }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    self.cardDragStates[itemId] = nil
                 }
+                self.loadState = .failed(error.localizedDescription)
             }
         }
-    }
-
-    private func cancelAirDropToBlackHoleTimer() {
-        dropTransitionSequenceId = UUID()
-        airDropToBlackHoleTimer?.invalidate()
-        airDropToBlackHoleTimer = nil
     }
 
     private func resetDropIndicator() {
         activeDropId = nil
-        cancelAirDropToBlackHoleTimer()
+        dropTimer.cancel()
         airDropIndicatorState = .hidden
     }
 
@@ -507,6 +459,10 @@ final class ClipboardRingViewModel: ObservableObject {
             guard let self else { return }
             guard self.dissolveSequenceIds[itemId] == dissolveSequenceId else { return }
             completion()
+            if self.dissolveSequenceIds.isEmpty, let collapse = self.deferredCollapse {
+                self.deferredCollapse = nil
+                self.startCollapseAnimation(speed: collapse.speed, completion: collapse.completion)
+            }
         }
     }
 
@@ -521,10 +477,11 @@ final class ClipboardRingViewModel: ObservableObject {
         }
 
         if activeDropId == itemId {
-            activeDropId = nil
+            resetDropIndicator()
         }
 
         items.remove(at: index)
+        if items.isEmpty { loadState = .empty }
 
         if selectedIndex == index {
             selectedIndex = items.isEmpty ? -1 : min(index, items.count - 1)
@@ -544,13 +501,13 @@ final class ClipboardRingViewModel: ObservableObject {
 
     private func resetAnimationState() {
         animationSequenceId = UUID()
-        dropTransitionSequenceId = UUID()
         cardAnimationProgress = Array(repeating: 0, count: visibleCount)
         isExpanding = false
         isFullyExpanded = false
         cardDragStates.removeAll()
         cardDissolveProgress.removeAll()
         dissolveSequenceIds.removeAll()
+        deferredCollapse = nil
         resetDropIndicator()
     }
 }

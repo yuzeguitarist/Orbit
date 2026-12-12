@@ -23,14 +23,14 @@ actor OrbitJumpModel {
     private let maxStorageBytes = 20 * 1024 * 1024
     private let countHalfLife: TimeInterval = 7 * 24 * 60 * 60
     private let saveDebounce: TimeInterval = 1.0
-    private let storageURL: URL
+    private let storageURL: URL?
     private let now: @Sendable () -> TimeInterval
 
     private var transitions: [String: [String: TransitionStats]] = [:]
     private var isLoaded = false
     private var saveTask: Task<Void, Never>?
 
-    init(storageURL: URL, now: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }) {
+    init(storageURL: URL?, now: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }) {
         self.storageURL = storageURL
         self.now = now
     }
@@ -46,44 +46,17 @@ actor OrbitJumpModel {
         toMap[to] = TransitionStats(count: decayedCount + 1, lastUpdated: now)
         transitions[from] = toMap
 
-        scheduleSave()
+        if storageURL != nil { scheduleSave() }
     }
 
-    func rankedAppIds(contextAppId: String, candidates: [String]) async -> [String] {
+    func predictionScores(contextAppId: String) async -> [String: Double] {
         await loadIfNeeded()
-        guard let contextMap = transitions[contextAppId], !contextMap.isEmpty else {
-            return candidates
-        }
-
         let now = self.now()
-        var scored: [(id: String, score: Double, index: Int)] = []
-        scored.reserveCapacity(candidates.count)
-
-        for (index, id) in candidates.enumerated() {
-            if let stats = contextMap[id] {
-                let score = decayed(stats, now: now)
-                scored.append((id, score, index))
-            } else {
-                scored.append((id, 0, index))
-            }
-        }
-
-        guard scored.contains(where: { $0.score > 0 }) else {
-            return candidates
-        }
-
-        scored.sort {
-            if $0.score == $1.score {
-                return $0.index < $1.index
-            }
-            return $0.score > $1.score
-        }
-
-        return scored.map { $0.id }
+        return transitions[contextAppId]?.mapValues { decayed($0, now: now) } ?? [:]
     }
 
     private func loadIfNeeded() async {
-        guard !isLoaded else { return }
+        guard !isLoaded, let storageURL else { return }
         isLoaded = true
 
         do {
@@ -103,12 +76,17 @@ actor OrbitJumpModel {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(nanoseconds: UInt64(self.saveDebounce * 1_000_000_000))
+            do {
+                try await Task.sleep(for: .seconds(self.saveDebounce))
+            } catch {
+                return
+            }
             await self.saveNow()
         }
     }
 
     private func saveNow() async {
+        guard let storageURL else { return }
         let state = PersistedState(version: 1, transitions: transitions)
         guard var data = try? JSONEncoder().encode(state) else { return }
 
@@ -179,7 +157,12 @@ actor OrbitJumpModel {
         return stats.count * decayFactor
     }
 
-    private static func makeStorageURL() -> URL {
+    private static func makeStorageURL() -> URL? {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ORBIT_UI_TEST_DEFAULTS_SUITE"] != nil {
+            return nil
+        }
+        #endif
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return base

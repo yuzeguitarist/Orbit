@@ -7,214 +7,178 @@
 
 import Foundation
 
-enum OrbitBridgeError: LocalizedError {
+nonisolated enum OrbitBridgeError: LocalizedError, Equatable {
+    case unavailable
     case unauthorized
+    case incompatibleVersion
+    case actionFailed
+    case unconfirmedCopy
     case invalidResponse
-    case missingResponse
-    case httpError(Int, String)
+    case httpError(Int)
 
     var errorDescription: String? {
         switch self {
+        case .unavailable:
+            return NSLocalizedString("clipboard.deck.unavailable", comment: "")
         case .unauthorized:
-            return "Deck rejected the Orbit request"
+            return NSLocalizedString("clipboard.deck.authorization", comment: "")
+        case .incompatibleVersion:
+            return NSLocalizedString("clipboard.deck.incompatibleVersion", comment: "")
+        case .actionFailed:
+            return NSLocalizedString("clipboard.deck.actionFailed", comment: "")
+        case .unconfirmedCopy:
+            return NSLocalizedString("clipboard.deck.unconfirmedCopy", comment: "")
         case .invalidResponse:
-            return "Invalid response from Deck"
-        case .missingResponse:
-            return "Deck returned empty response"
-        case .httpError(let code, let message):
-            return "Deck error (HTTP \(code)): \(message)"
+            return NSLocalizedString("clipboard.deck.invalidResponse", comment: "")
+        case .httpError(let code):
+            return "HTTP \(code) – \(HTTPURLResponse.localizedString(forStatusCode: code))"
         }
     }
 }
 
-final class OrbitBridgeClient {
-    static let shared = OrbitBridgeClient()
-
-    private static let port = 53129
-    private static let baseURL = URL(string: "http://127.0.0.1:\(port)")!
-    private static let tokenFileName = "orbit_bridge_token"
-    private static let tokenDirectoryName = "Deck"
-    private static var sharedToken: String = {
-        loadTokenFromDisk() ?? ""
+nonisolated final class OrbitBridgeClient: Sendable {
+    static let shared: OrbitBridgeClient = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        // Reads may need to wait for the user to authenticate in Deck.
+        config.timeoutIntervalForResource = 30
+        let token = URL.applicationSupportDirectory
+            .appending(path: "Deck/orbit_bridge_token")
+        return OrbitBridgeClient(session: URLSession(configuration: config), tokenFileURL: token)
     }()
 
-    private static func reloadToken() {
-        sharedToken = loadTokenFromDisk() ?? ""
-    }
-
     private let session: URLSession
-    private let encoder = JSONEncoder()
+    private let tokenFileURL: URL
 
-    private init() {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 2
-        config.timeoutIntervalForResource = 4
-        session = URLSession(configuration: config)
+    init(session: URLSession, tokenFileURL: URL) {
+        self.session = session
+        self.tokenFileURL = tokenFileURL
     }
 
-    // MARK: - Token Loading
-
-    private static var tokenFileURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return base
-            .appendingPathComponent(tokenDirectoryName, isDirectory: true)
-            .appendingPathComponent(tokenFileName, isDirectory: false)
+    private func loadToken() -> String? {
+        guard let contents = try? String(contentsOf: tokenFileURL, encoding: .utf8) else { return nil }
+        let token = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        return token.isEmpty ? nil : token
     }
 
-    private static func loadTokenFromDisk() -> String? {
+    @concurrent
+    func health() async throws -> String {
+        let data = try await request("/orbit/health")
+        guard data == Data("ok".utf8) else { throw OrbitBridgeError.invalidResponse }
+        return "ok"
+    }
+
+    @concurrent
+    func fetchRecentItems(limit: Int) async throws -> [OrbitClipboardSummary] {
+        let limitQuery = URLQueryItem(name: "limit", value: String(limit))
+        let data: Data
         do {
-            let url = tokenFileURL
-            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            let data = try Data(contentsOf: url)
-            return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            return nil
+            data = try await request("/orbit/recent", query: limitQuery)
+        } catch OrbitBridgeError.unavailable {
+            // Deck opens its listener only after detecting Orbit. Allow that startup once.
+            try await Task.sleep(for: .milliseconds(200))
+            data = try await request("/orbit/recent", query: limitQuery)
         }
+        let items = try decode([OrbitClipboardSummary].self, from: data)
+        guard items.count <= limit, Set(items.map(\.uniqueId)).count == items.count,
+              items.allSatisfy({ !$0.uniqueId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw OrbitBridgeError.invalidResponse }
+        return items
     }
 
-    func health(completion: @escaping @MainActor @Sendable (Result<String, Error>) -> Void) {
-        request(method: "GET", path: "/orbit/health", query: nil, body: nil) { result in
-            switch result {
-            case .success(let data):
-                let reply = String(data: data, encoding: .utf8) ?? ""
-                completion(.success(reply))
-            case .failure(let error):
-                completion(.failure(error))
-            }
+    @concurrent
+    func fetchItemPayload(_ uniqueId: String) async throws -> OrbitClipboardPayload {
+        let query = URLQueryItem(name: "uniqueId", value: uniqueId)
+        let data = try await request("/orbit/item", query: query)
+        let payload = try decode(OrbitClipboardPayload.self, from: data)
+        guard payload.uniqueId == uniqueId else { throw OrbitBridgeError.invalidResponse }
+        return payload
+    }
+
+    @concurrent
+    func deleteItems(_ uniqueIds: [String]) async throws {
+        let body = try JSONEncoder().encode(["uniqueIds": uniqueIds])
+        _ = try await mutate("/orbit/delete", body: body)
+    }
+
+    @concurrent
+    func copyItem(_ uniqueId: String) async throws -> Int {
+        let body = try JSONEncoder().encode(["uniqueId": uniqueId])
+        let reply = try await mutate("/orbit/copy", body: body)
+        // Only Deck knows the revision it wrote before the HTTP response was delivered.
+        guard let changeCount = reply.changeCount else { throw OrbitBridgeError.unconfirmedCopy }
+        guard changeCount >= 0 else { throw OrbitBridgeError.invalidResponse }
+        return changeCount
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        guard let value = try? JSONDecoder().decode(type, from: data) else {
+            throw OrbitBridgeError.invalidResponse
         }
+        return value
     }
 
-    func fetchRecentItems(limit: Int, completion: @escaping @MainActor @Sendable (Result<Data, Error>) -> Void) {
-        request(method: "GET", path: "/orbit/recent", query: ["limit": "\(limit)"], body: nil, completion: completion)
+    private struct MutationReply: Decodable {
+        let success: Bool
+        let changeCount: Int?
     }
 
-    func fetchItemPayload(_ uniqueId: String, completion: @escaping @MainActor @Sendable (Result<Data, Error>) -> Void) {
-        request(method: "GET", path: "/orbit/item", query: ["uniqueId": uniqueId], body: nil, completion: completion)
+    private func mutate(_ path: String, body: Data) async throws -> MutationReply {
+        let data = try await request(path, body: body)
+        let reply = try decode(MutationReply.self, from: data)
+        guard reply.success else { throw OrbitBridgeError.actionFailed }
+        return reply
     }
 
-    func deleteItems(_ uniqueIds: [String], completion: @escaping @MainActor @Sendable (Result<Bool, Error>) -> Void) {
-        do {
-            let payload = OrbitDeleteRequest(uniqueIds: uniqueIds)
-            let body = try encoder.encode(payload)
-            request(method: "POST", path: "/orbit/delete", query: nil, body: body) { result in
-                switch result {
-                case .success:
-                    completion(.success(true))
-                case .failure(let error):
-                    completion(.failure(error))
-                }
-            }
-        } catch {
-            completion(.failure(error))
-        }
-    }
-
-    func copyItem(_ uniqueId: String, completion: @escaping @MainActor @Sendable (Result<Bool, Error>) -> Void) {
-        do {
-            let payload = OrbitCopyRequest(uniqueId: uniqueId)
-            let body = try encoder.encode(payload)
-            request(method: "POST", path: "/orbit/copy", query: nil, body: body) { result in
-                switch result {
-                case .success:
-                    completion(.success(true))
-                case .failure(let error):
-                    completion(.failure(error))
-                }
-            }
-        } catch {
-            completion(.failure(error))
-        }
-    }
-
-    private func request(
-        method: String,
-        path: String,
-        query: [String: String]?,
-        body: Data?,
-        allowRetry: Bool = true,
-        completion: @escaping @MainActor @Sendable (Result<Data, Error>) -> Void
-    ) {
-        guard let url = makeURL(path: path, query: query) else {
-            completion(.failure(OrbitBridgeError.invalidResponse))
-            return
-        }
+    private func request(_ path: String, query: URLQueryItem? = nil, body: Data? = nil) async throws -> Data {
+        try Task.checkCancellation()
+        guard let token = loadToken() else { throw OrbitBridgeError.unavailable }
+        var components = URLComponents(string: "http://127.0.0.1:53129")!
+        components.path = path
+        components.queryItems = query.map { [$0] }
+        guard let url = components.url else { throw OrbitBridgeError.invalidResponse }
 
         var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue(Self.sharedToken, forHTTPHeaderField: "X-Orbit-Token")
+        request.setValue(token, forHTTPHeaderField: "X-Orbit-Token")
         if let body {
+            // Deck permits writes only for 1.5 s. A timeout must not replay a copy or delete.
+            request.timeoutInterval = 2
+            request.httpMethod = "POST"
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
-        let task = session.dataTask(with: request) { data, response, error in
-            if let error {
-                Task { @MainActor in
-                    completion(.failure(error))
-                }
-                return
-            }
-            guard let http = response as? HTTPURLResponse else {
-                Task { @MainActor in
-                    completion(.failure(OrbitBridgeError.invalidResponse))
-                }
-                return
-            }
-            let responseData = data ?? Data()
-            if http.statusCode == 401 {
-                if allowRetry {
-                    Task { @MainActor in
-                        Self.reloadToken()
-                        self.request(
-                            method: method,
-                            path: path,
-                            query: query,
-                            body: body,
-                            allowRetry: false,
-                            completion: completion
-                        )
-                    }
-                    return
-                }
-                Task { @MainActor in
-                    completion(.failure(OrbitBridgeError.unauthorized))
-                }
-                return
-            }
-            guard (200...299).contains(http.statusCode) else {
-                let message = String(data: responseData, encoding: .utf8) ?? ""
-                Task { @MainActor in
-                    completion(.failure(OrbitBridgeError.httpError(http.statusCode, message)))
-                }
-                return
-            }
-            if responseData.isEmpty {
-                Task { @MainActor in
-                    completion(.failure(OrbitBridgeError.missingResponse))
-                }
-                return
-            }
-            Task { @MainActor in
-                completion(.success(responseData))
-            }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        } catch URLError.cannotConnectToHost {
+            throw OrbitBridgeError.unavailable
         }
-        task.resume()
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw OrbitBridgeError.invalidResponse }
+        switch http.statusCode {
+        case 200:
+            // Older Deck builds can change the clipboard before Orbit can reject the copy receipt.
+            if path == "/orbit/recent", http.value(forHTTPHeaderField: "Orbit-Bridge-Version") != "2" {
+                throw OrbitBridgeError.incompatibleVersion
+            }
+            return data
+        case 401, 403: throw OrbitBridgeError.unauthorized
+        case 400, 500: throw OrbitBridgeError.actionFailed
+        default: throw OrbitBridgeError.httpError(http.statusCode)
+        }
     }
 
-    private func makeURL(path: String, query: [String: String]?) -> URL? {
-        var components = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false)
-        components?.path = path
-        if let query {
-            components?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+    // The local bridge has no redirects. Do not send its token to another endpoint.
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
         }
-        return components?.url
     }
-}
-
-private struct OrbitDeleteRequest: Codable {
-    let uniqueIds: [String]
-}
-
-private struct OrbitCopyRequest: Codable {
-    let uniqueId: String
 }

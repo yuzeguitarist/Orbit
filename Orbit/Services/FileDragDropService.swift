@@ -18,65 +18,26 @@ final class FileDragDropService {
 
     // MARK: - AirDrop
 
-    /// 通过 AirDrop 分享文件
-    /// - Parameters:
-    ///   - urls: 要分享的文件 URLs
-    ///   - completion: 完成回调，参数为是否成功
-    func shareViaAirDrop(urls: [URL], completion: @escaping @MainActor @Sendable (Bool) -> Void) {
-        guard !urls.isEmpty else {
-            completion(false)
-            return
-        }
-
-        guard let service = NSSharingService(named: .sendViaAirDrop) else {
-            print("FileDragDropService: AirDrop service not available")
-            completion(false)
-            return
-        }
-
-        // 检查是否可以执行分享
-        if service.canPerform(withItems: urls) {
-            // 在主线程执行分享
-            DispatchQueue.main.async {
-                service.perform(withItems: urls)
-                print("FileDragDropService: AirDrop initiated for \(urls.count) file(s)")
-                completion(true)
-            }
-        } else {
-            print("FileDragDropService: Cannot perform AirDrop with provided items")
-            completion(false)
-        }
+    /// 拖放结果表示分享能否发起，收件人仍由用户在系统面板中选择。
+    func shareViaAirDrop(urls: [URL]) -> Bool {
+        guard !urls.isEmpty, let service = NSSharingService(named: .sendViaAirDrop),
+              service.canPerform(withItems: urls) else { return false }
+        DispatchQueue.main.async { service.perform(withItems: urls) }
+        return true
     }
 
     // MARK: - Trash
 
-    /// 移动文件到废纸篓
-    /// - Parameters:
-    ///   - urls: 要移动的文件 URLs
-    ///   - completion: 完成回调，参数为是否全部成功和可能的错误
-    func moveToTrash(urls: [URL], completion: @escaping @MainActor @Sendable (Bool, Error?) -> Void) {
-        guard !urls.isEmpty else {
-            completion(true, nil)
-            return
-        }
-
-        let fileManager = FileManager.default
-        var allSuccess = true
-        var lastError: Error?
-
-        for url in urls {
-            do {
-                var resultingURL: NSURL?
-                try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
-                print("FileDragDropService: Moved to trash: \(url.lastPathComponent)")
-            } catch {
-                allSuccess = false
-                lastError = error
-                print("FileDragDropService: Failed to trash \(url.lastPathComponent): \(error)")
+    func moveToTrash(urls: [URL]) -> Bool {
+        guard !urls.isEmpty, urls.allSatisfy({ isValidFile($0) }) else { return false }
+        do {
+            for url in urls {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             }
+            return true
+        } catch {
+            return false
         }
-
-        completion(allSuccess, lastError)
     }
 
     /// 使用 NSWorkspace 移动文件到废纸篓（备选方案）

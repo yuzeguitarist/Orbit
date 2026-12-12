@@ -11,43 +11,47 @@ import Foundation
 final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
     static let shared = ClipboardShareService()
 
-    private var temporaryShareURLs: [URL] = []
+    private let temporaryDirectory: URL
+    private var temporaryShareURL: URL?
     private var activeService: NSSharingService?
 
-    private override init() {
+    init(temporaryDirectory: URL = .temporaryDirectory) {
+        self.temporaryDirectory = temporaryDirectory
         super.init()
     }
 
-    func share(payload: OrbitClipboardPayload, completion: @escaping (Bool) -> Void) {
-        temporaryShareURLs.removeAll()
+    func share(
+        payload: OrbitClipboardPayload,
+        using service: NSSharingService? = NSSharingService(named: .sendViaAirDrop),
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard activeService == nil, let service else {
+            completion(false)
+            return
+        }
+
+        // Reserve the share before scheduling presentation on the next main queue turn.
+        activeService = service
         let items = shareItems(from: payload)
-        guard !items.isEmpty else {
+        guard !items.isEmpty, service.canPerform(withItems: items) else {
+            finishActiveShare()
             completion(false)
             return
         }
 
-        guard let service = NSSharingService(named: .sendViaAirDrop) else {
-            print("ClipboardShareService: AirDrop service not available")
-            completion(false)
-            return
-        }
-
-        if service.canPerform(withItems: items) {
-            DispatchQueue.main.async {
-                self.activeService = service
-                service.delegate = self
-                service.perform(withItems: items)
-                completion(true)
+        DispatchQueue.main.async {
+            guard self.activeService === service else {
+                completion(false)
+                return
             }
-        } else {
-            print("ClipboardShareService: Cannot perform AirDrop with payload")
-            cleanupTemporaryFiles()
-            completion(false)
+            service.delegate = self
+            service.perform(withItems: items)
+            completion(true)
         }
     }
 
     private func shareItems(from payload: OrbitClipboardPayload) -> [Any] {
-        switch payload.itemTypeValue {
+        switch payload.itemType {
         case .text, .richText, .color:
             if let text = payload.text, !text.isEmpty {
                 if let url = makeTemporaryTextFile(text: text, baseName: "Orbit-Clipboard", fileExtension: "txt") {
@@ -116,12 +120,11 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
     }
 
     private func makeTemporaryTextFile(text: String, baseName: String, fileExtension: String) -> URL? {
-        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         let filename = "\(baseName)-\(UUID().uuidString).\(fileExtension)"
-        let url = tempDir.appendingPathComponent(filename)
+        let url = temporaryDirectory.appendingPathComponent(filename)
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
-            temporaryShareURLs.append(url)
+            temporaryShareURL = url
             return url
         } catch {
             print("ClipboardShareService: Failed to write temp file: \(error)")
@@ -129,20 +132,20 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
         }
     }
 
-    private func cleanupTemporaryFiles() {
-        for url in temporaryShareURLs {
+    func finishActiveShare() {
+        activeService?.delegate = nil
+        if let url = temporaryShareURL {
             try? FileManager.default.removeItem(at: url)
+            temporaryShareURL = nil
         }
-        temporaryShareURLs.removeAll()
         activeService = nil
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-        cleanupTemporaryFiles()
+        if activeService === sharingService { finishActiveShare() }
     }
 
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
-        print("ClipboardShareService: AirDrop failed: \(error)")
-        cleanupTemporaryFiles()
+        if activeService === sharingService { finishActiveShare() }
     }
 }

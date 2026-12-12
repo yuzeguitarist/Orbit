@@ -168,6 +168,16 @@ enum CardSize: String, CaseIterable {
         }
     }
 
+    /// 包含外圈光晕的渲染区域，随卡片内侧的可用空间放大。
+    var vortexSize: CGFloat {
+        switch self {
+        case .small: return 224
+        case .medium: return 256
+        case .large: return 288
+        case .extraLarge: return 320
+        }
+    }
+
     /// 图标偏移量 X
     var iconOffsetX: CGFloat {
         return 0
@@ -203,6 +213,16 @@ enum CardSize: String, CaseIterable {
 struct OrbitConfig {
     // MARK: - 触发配置
 
+    static let defaults: UserDefaults = {
+        #if DEBUG
+        if let suite = ProcessInfo.processInfo.environment["ORBIT_UI_TEST_DEFAULTS_SUITE"],
+           let defaults = UserDefaults(suiteName: suite) {
+            return defaults
+        }
+        #endif
+        return .standard
+    }()
+
     enum DefaultsKey {
         static let longPressThreshold = "orbit.longPressThreshold"
         static let triggerModifier = "orbit.triggerModifier"
@@ -212,6 +232,8 @@ struct OrbitConfig {
         static let lockRingItemsUpright = "orbit.lockRingItemsUpright"
         static let clipboardRingUsesLiquidGlass = "orbit.clipboardRingUsesLiquidGlass"
         static let ringAnimationSpeed = "orbit.ringAnimationSpeed"
+        static let hideMenuBarIcon = "orbit.hideMenuBarIcon"
+        static let hoverFeedback = "orbit.hoverFeedback"
     }
 
     /// 长按触发阈值（毫秒）
@@ -225,31 +247,31 @@ struct OrbitConfig {
 
     static var longPressThreshold: TimeInterval {
         get {
-            let stored = UserDefaults.standard.double(forKey: DefaultsKey.longPressThreshold)
+            let stored = defaults.double(forKey: DefaultsKey.longPressThreshold)
             return stored > 0 ? stored : defaultLongPressThreshold
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.longPressThreshold)
+            defaults.set(newValue, forKey: DefaultsKey.longPressThreshold)
         }
     }
 
     /// 触发用的修饰键
     static var triggerModifier: TriggerModifier {
         get {
-            let stored = UserDefaults.standard.string(forKey: DefaultsKey.triggerModifier)
+            let stored = defaults.string(forKey: DefaultsKey.triggerModifier)
             return TriggerModifier(rawValue: stored ?? "") ?? .option
         }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.triggerModifier)
+            defaults.set(newValue.rawValue, forKey: DefaultsKey.triggerModifier)
         }
     }
 
     static var isCmdTabShortcutEnabled: Bool {
         get {
-            UserDefaults.standard.object(forKey: DefaultsKey.cmdTabShortcutEnabled) as? Bool ?? true
+            defaults.object(forKey: DefaultsKey.cmdTabShortcutEnabled) as? Bool ?? true
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.cmdTabShortcutEnabled)
+            defaults.set(newValue, forKey: DefaultsKey.cmdTabShortcutEnabled)
         }
     }
 
@@ -258,64 +280,68 @@ struct OrbitConfig {
     }
 
     static func triggerHelpText(longPressKey: String, shortcutKey: String, disabledKey: String) -> String {
+        if let customShortcut {
+            return String(format: NSLocalizedString(shortcutKey, comment: ""), customShortcut.displayString)
+        }
         if isCmdTabShortcutEnabled {
             return String(format: NSLocalizedString(shortcutKey, comment: ""), cmdTabShortcut.displayString)
         }
         if triggerModifier == .disabled {
             return NSLocalizedString(disabledKey, comment: "")
         }
-        return String(format: NSLocalizedString(longPressKey, comment: ""), triggerModifier.symbol)
+        let key = modifierTriggerMode == .doubleTapAndHold ? longPressKey + ".double" : longPressKey
+        return String(format: NSLocalizedString(key, comment: ""), triggerModifier.symbol)
     }
 
     /// 卡片大小
     static var cardSize: CardSize {
         get {
-            let stored = UserDefaults.standard.string(forKey: DefaultsKey.cardSize)
+            let stored = defaults.string(forKey: DefaultsKey.cardSize)
             return CardSize(rawValue: stored ?? "") ?? .medium
         }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: DefaultsKey.cardSize)
+            defaults.set(newValue.rawValue, forKey: DefaultsKey.cardSize)
         }
     }
 
     /// 圆环是否固定在屏幕中心
     static var lockRingToScreenCenter: Bool {
         get {
-            UserDefaults.standard.bool(forKey: DefaultsKey.lockRingToScreenCenter)
+            defaults.bool(forKey: DefaultsKey.lockRingToScreenCenter)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.lockRingToScreenCenter)
+            defaults.set(newValue, forKey: DefaultsKey.lockRingToScreenCenter)
         }
     }
 
     /// 圆环卡片内容朝向是否保持朝上
     static var lockRingItemsUpright: Bool {
         get {
-            UserDefaults.standard.bool(forKey: DefaultsKey.lockRingItemsUpright)
+            defaults.bool(forKey: DefaultsKey.lockRingItemsUpright)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.lockRingItemsUpright)
+            defaults.set(newValue, forKey: DefaultsKey.lockRingItemsUpright)
         }
     }
 
     /// 剪贴板圆环是否启用 Liquid Glass
     static var clipboardRingUsesLiquidGlass: Bool {
         get {
-            UserDefaults.standard.bool(forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
+            defaults.bool(forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
+            defaults.set(newValue, forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
         }
     }
 
     /// 圆环动画速度倍率（1.0 为默认速度）
     static var ringAnimationSpeed: Double {
         get {
-            let stored = UserDefaults.standard.double(forKey: DefaultsKey.ringAnimationSpeed)
+            let stored = defaults.double(forKey: DefaultsKey.ringAnimationSpeed)
             return stored > 0 ? stored : defaultRingAnimationSpeed
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: DefaultsKey.ringAnimationSpeed)
+            defaults.set(newValue, forKey: DefaultsKey.ringAnimationSpeed)
         }
     }
 
@@ -350,7 +376,7 @@ struct OrbitConfig {
     /// 当前卡片材质
     static var cardMaterial: CardMaterial {
         get {
-            let stored = UserDefaults.standard.string(forKey: "orbit.cardMaterial")
+            let stored = defaults.string(forKey: "orbit.cardMaterial")
             let material = CardMaterial(rawValue: stored ?? "") ?? .system
             if material == .liquidGlass, !isLiquidGlassAvailable {
                 return .system
@@ -358,7 +384,7 @@ struct OrbitConfig {
             return material
         }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: "orbit.cardMaterial")
+            defaults.set(newValue.rawValue, forKey: "orbit.cardMaterial")
         }
     }
 
@@ -383,7 +409,7 @@ struct OrbitConfig {
     static var cardGap: Double = 2
 
     /// 最大显示卡片数
-    static var maxVisibleCards: Int = 12
+    static let maxVisibleCards = 12
 
     // MARK: - 动画配置
 
@@ -427,34 +453,20 @@ struct OrbitConfig {
     /// 是否启用字母循环选择
     static var enableLetterCycling: Bool = true
 
-    // MARK: - 黑洞配置
+    // MARK: - 旋涡配置
 
-    /// 黑洞大小
-    static var blackHoleSize: CGFloat = 80
-
-    /// 黑洞激活半径（卡片中心距离窗口中心小于此值时触发抖动）
-    static var blackHoleActivationRadius: CGFloat = 60
-
-    /// 黑洞发光颜色（金橙色）
-    static var blackHoleGlowColor: Color = Color(red: 1.0, green: 0.75, blue: 0.3)
+    /// 旋涡激活半径（以卡片中心的最终落点为准）
+    static var vortexActivationRadius: CGFloat = 60
 
     // MARK: - 消散效果配置
 
     /// 消散动画时长（秒）
     static var dissolveDuration: TimeInterval = 0.8
 
-    /// 消散粒子数量
-    static var dissolveParticleCount: Int = 80
-
-    // MARK: - 应用终止配置
-
-    /// 优雅退出等待时间（秒），超时后强制退出
-    static var terminateGracePeriod: TimeInterval = 2.0
-
     // MARK: - 文件拖拽配置
 
-    /// AirDrop 转黑洞的等待时间（秒）
-    static var airDropToBlackHoleDelay: TimeInterval = 1.5
+    /// AirDrop 转旋涡的等待时间（秒）
+    static var airDropToVortexDelay: TimeInterval = 1.5
 
     /// 中心区域半径（文件拖入此区域触发操作）
     static var centerDropRadius: CGFloat = 80

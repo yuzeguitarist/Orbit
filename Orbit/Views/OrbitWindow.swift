@@ -11,7 +11,7 @@ import SwiftUI
 /// 自定义透明面板
 class OrbitPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
 
     override init(
         contentRect: NSRect,
@@ -59,58 +59,37 @@ class DragDropContainerView: NSView {
     // MARK: - NSDraggingDestination
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        print("DragDropContainerView: draggingEntered called")
-        guard let urls = extractFileURLs(from: sender), !urls.isEmpty else {
-            print("DragDropContainerView: No valid file URLs found")
-            return []
-        }
-
-        print("DragDropContainerView: Found \(urls.count) file(s): \(urls)")
-        fileDragDelegate?.fileDragEntered(urls: urls)
-        return .copy
+        guard let urls = FileDragDropService.shared.extractFileURLs(from: sender),
+              fileDragDelegate?.fileDragEntered(urls: urls) == true else { return [] }
+        return draggingUpdated(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let location = convert(sender.draggingLocation, from: nil)
-        let isOverCenter = isLocationOverCenter(location)
-        fileDragDelegate?.fileDragUpdated(location: location, isOverCenter: isOverCenter)
-        return .copy
+        let overCenter = isLocationOverCenter(convert(sender.draggingLocation, from: nil))
+        return fileDragDelegate?.fileDragUpdated(isOverCenter: overCenter, allowed: sender.draggingSourceOperationMask) ?? []
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        print("DragDropContainerView: draggingExited called")
+        fileDragDelegate?.fileDragExited()
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
         fileDragDelegate?.fileDragExited()
     }
 
     override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        return true
+        isLocationOverCenter(convert(sender.draggingLocation, from: nil))
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        print("DragDropContainerView: performDragOperation called")
-        guard let urls = extractFileURLs(from: sender), !urls.isEmpty else {
+        guard let urls = FileDragDropService.shared.extractFileURLs(from: sender) else {
+            fileDragDelegate?.fileDragExited()
             return false
         }
-
-        let location = convert(sender.draggingLocation, from: nil)
-        let isOverCenter = isLocationOverCenter(location)
-        return fileDragDelegate?.fileDragPerformed(urls: urls, location: location, isOverCenter: isOverCenter) ?? false
-    }
-
-    // MARK: - Helpers
-
-    private func extractFileURLs(from info: any NSDraggingInfo) -> [URL]? {
-        let pasteboard = info.draggingPasteboard
-
-        guard let items = pasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL] else {
-            return nil
-        }
-
-        let fileURLs = items.filter { $0.isFileURL }
-        return fileURLs.isEmpty ? nil : fileURLs
+        let overCenter = isLocationOverCenter(convert(sender.draggingLocation, from: nil))
+        return fileDragDelegate?.fileDragPerformed(
+            urls: urls, isOverCenter: overCenter, allowed: sender.draggingSourceOperationMask
+        ) ?? false
     }
 
     private func isLocationOverCenter(_ location: CGPoint) -> Bool {
@@ -123,162 +102,178 @@ class DragDropContainerView: NSView {
 
 /// 文件拖拽代理协议
 protocol FileDragDelegate: AnyObject {
-    func fileDragEntered(urls: [URL])
-    func fileDragUpdated(location: CGPoint, isOverCenter: Bool)
+    func fileDragEntered(urls: [URL]) -> Bool
+    func fileDragUpdated(isOverCenter: Bool, allowed: NSDragOperation) -> NSDragOperation
     func fileDragExited()
-    func fileDragPerformed(urls: [URL], location: CGPoint, isOverCenter: Bool) -> Bool
+    func fileDragPerformed(urls: [URL], isOverCenter: Bool, allowed: NSDragOperation) -> Bool
+}
+
+/// 取消或重新展示后，旧的提交与动画回调不能继续操作圆环。
+struct OrbitDismissalState {
+    private(set) var presentationID = UUID()
+    private(set) var isShowing = false
+    private(set) var isDismissing = false
+    private var isCommitPending = false
+    var canInteract: Bool { isShowing && !isDismissing && !isCommitPending }
+
+    mutating func begin() {
+        presentationID = UUID()
+        isShowing = true
+        isDismissing = false
+        isCommitPending = false
+    }
+
+    mutating func beginCommit() -> UUID? {
+        guard canInteract else { return nil }
+        isCommitPending = true
+        return presentationID
+    }
+
+    mutating func failCommit() {
+        presentationID = UUID()
+        isCommitPending = false
+    }
+
+    func acceptsCompletion(for id: UUID) -> Bool {
+        isShowing && presentationID == id
+    }
+
+    mutating func beginDismissal() -> UUID? {
+        guard isShowing, !isDismissing else { return nil }
+        presentationID = UUID()
+        isCommitPending = false
+        isDismissing = true
+        return presentationID
+    }
+
+    mutating func close() {
+        presentationID = UUID()
+        isShowing = false
+        isDismissing = false
+        isCommitPending = false
+    }
+}
+
+/// A paste belongs to a specific running instance and a single clipboard revision.
+struct OrbitPaste {
+    let target: AppInfo
+    let changeCount: Int
+
+    static func matchesCopy(beforeCopy: Int, receipt: Int, current: Int) -> Bool {
+        receipt != beforeCopy && receipt == current
+    }
+
+    func canDeliver(frontmost: NSRunningApplication?, currentChangeCount: Int) -> Bool {
+        target.matches(frontmost) && changeCount == currentChangeCount
+    }
 }
 
 /// Orbit 弹窗控制器
-final class OrbitWindowController: NSObject, FileDragDelegate {
+final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate {
     static let shared = OrbitWindowController()
 
+    enum Confirmation {
+        case release
+        case explicit
+        case copyOnly
+    }
+
     private var panel: OrbitPanel?
-    private var dragDropContainer: DragDropContainerView?
     private let ringCoordinator = OrbitRingCoordinator()
     private var localEventMonitor: Any?
     private var toggleObserver: Any?
     private var cycleObserver: Any?
-    private var isShowing = false
-    private var isDismissing = false
-    private var previousFrontmostApp: NSRunningApplication?
-    private var shouldRestorePreviousAppOnClose = false
-    /// 剪贴板模式下松开触发键：关闭并切回原 App 后发送 ⌘V（Deck #166）。
-    private var shouldPasteAfterClose = false
-    private var presentationID = UUID()
+    private var dismissalState = OrbitDismissalState()
+    private var previousFrontmostApp: AppInfo?
 
     private override init() {
         super.init()
     }
 
-    @MainActor
-    func show(at mousePosition: CGPoint, autoSelectFirstApp: Bool = false) {
-        guard !isShowing else { return }
-        isShowing = true
-        presentationID = UUID()
-
-        let context = currentContext()
+    func show(at mousePosition: CGPoint, trigger: String?) {
+        if dismissalState.isShowing {
+            // A new trigger supersedes a pending clipboard request or closing animation.
+            closePanel(reopening: true)
+        }
+        dismissalState.begin()
+        previousFrontmostApp = currentContext()
         let anchorPosition = anchorPosition(for: mousePosition)
-        NSApp.activate(ignoringOtherApps: true)
         ringCoordinator.prepareForShow(
             at: anchorPosition,
-            contextAppId: context.appId,
-            excludingProcessIdentifier: context.processIdentifier,
-            autoSelectFirstApp: autoSelectFirstApp
+            contextAppId: previousFrontmostApp?.id,
+            excludingProcessIdentifier: previousFrontmostApp?.processIdentifier,
+            autoSelectFirstApp: trigger == "cmdTab"
         )
-
-        guard ringCoordinator.appViewModel.appCount > 0 else {
-            isShowing = false
-            return
-        }
+        if trigger == "cmdShiftTab" { ringCoordinator.appViewModel.selectPrevious() }
 
         createPanel(anchorPosition: anchorPosition)
         setupEventMonitors()
-
-        print("OrbitWindowController: Showing with \(ringCoordinator.appViewModel.appCount) apps")
     }
 
-    /// 显示窗口用于文件拖拽（无需应用列表）
-    @MainActor
-    func showForFileDrag(at mousePosition: CGPoint) {
-        guard !isShowing else { return }
-        isShowing = true
-        presentationID = UUID()
-
-        let context = currentContext()
-        let anchorPosition = anchorPosition(for: mousePosition)
-        NSApp.activate(ignoringOtherApps: true)
-        ringCoordinator.prepareForShow(
-            at: anchorPosition,
-            contextAppId: context.appId,
-            excludingProcessIdentifier: context.processIdentifier
-        )
-        createPanel(anchorPosition: anchorPosition)
-        setupEventMonitors()
-
-        print("OrbitWindowController: Showing for file drag")
-    }
-
-    @MainActor
-    func hide(activateSelected: Bool = false) {
-        guard isShowing, !isDismissing else { return }
-
-        if activateSelected && ringCoordinator.isTransitioning {
+    func confirm(_ source: Confirmation) {
+        guard dismissalState.canInteract else { return }
+        guard !ringCoordinator.isTransitioning else {
+            dismissImmediately()
             return
         }
-
-        var didActivateApp = false
-
-        // 先激活应用，再关闭窗口
-        if activateSelected {
-            if ringCoordinator.mode == .apps {
-                let activated = ringCoordinator.appViewModel.activateSelectedApp()
-                didActivateApp = activated
-                print("OrbitWindowController: Activated app: \(activated)")
-                if !activated {
-                    shouldRestorePreviousAppOnClose = true
-                    if HotKeyService.shared.dismissStyle == .animated {
-                        dismissAnimated()
-                    } else {
-                        dismissImmediately()
-                    }
-                    return
-                }
-            } else {
-                // 剪贴板模式：先让 Deck 把选中内容写入剪贴板，再关闭并粘贴到原来的 App。
-                let currentPresentationID = presentationID
-                ringCoordinator.clipboardViewModel.copySelectedItem { [weak self] success in
-                    Task { @MainActor in
-                        guard let self, self.isShowing, self.presentationID == currentPresentationID else { return }
-                        self.shouldPasteAfterClose = success
-                        if HotKeyService.shared.dismissStyle == .animated {
-                            self.dismissAnimated()
-                        } else {
-                            self.dismissImmediately()
-                        }
-                    }
-                }
+        let apps = ringCoordinator.appViewModel
+        let clipboard = ringCoordinator.clipboardViewModel
+        if source == .release {
+            let canCommit = ringCoordinator.mode == .apps ? apps.canCommitOnRelease : clipboard.canCommitOnRelease
+            guard canCommit else {
+                startCloseAnimation()
                 return
             }
         }
-
-        // 立即关闭，不做收起动画
-        shouldRestorePreviousAppOnClose = !didActivateApp
-        closePanel()
-    }
-
-    @MainActor
-    func dismissImmediately() {
-        guard !isDismissing else { return }
-        shouldRestorePreviousAppOnClose = true
-        closePanel()
-    }
-
-    @MainActor
-    func dismissAnimated() {
-        guard isShowing, !isDismissing else { return }
-        isDismissing = true
-        shouldRestorePreviousAppOnClose = true
-
-        if ringCoordinator.isTransitioning {
-            closePanel()
+        guard let id = dismissalState.beginCommit() else { return }
+        if ringCoordinator.mode == .apps {
+            let activated = apps.activateSelectedApp()
+            if !activated && source == .release {
+                startCloseAnimation()
+            } else {
+                closePanel()
+            }
             return
         }
 
+        let beforeCopy = NSPasteboard.general.changeCount
+        clipboard.copySelectedItem { [weak self] receipt in
+            guard let self, self.dismissalState.acceptsCompletion(for: id) else { return }
+            guard let receipt else {
+                self.dismissalState.failCommit()
+                return
+            }
+            guard OrbitPaste.matchesCopy(beforeCopy: beforeCopy, receipt: receipt, current: NSPasteboard.general.changeCount) else {
+                self.ringCoordinator.clipboardViewModel.loadState = .failed(NSLocalizedString("clipboard.deck.changed", comment: ""))
+                self.dismissalState.failCommit()
+                return
+            }
+            let paste = source == .copyOnly ? nil : self.previousFrontmostApp.map { OrbitPaste(target: $0, changeCount: receipt) }
+            if source == .release {
+                self.startCloseAnimation(paste: paste)
+            } else {
+                self.closePanel(paste: paste)
+            }
+        }
+    }
+
+    func dismissImmediately() {
+        guard dismissalState.isShowing else { return }
+        closePanel()
+    }
+
+    private func startCloseAnimation(paste: OrbitPaste? = nil) {
+        guard let id = dismissalState.beginDismissal() else { return }
+        let finish = { [weak self] in
+            guard let self, self.dismissalState.acceptsCompletion(for: id) else { return }
+            self.closePanel(paste: paste)
+        }
         let speed = OrbitConfig.dismissCollapseSpeed
         switch ringCoordinator.mode {
         case .apps:
-            ringCoordinator.appViewModel.startCollapseAnimation(speed: speed) { [weak self] in
-                Task { @MainActor in
-                    self?.closePanel()
-                }
-            }
+            ringCoordinator.appViewModel.startCollapseAnimation(speed: speed, completion: finish)
         case .clipboard:
-            ringCoordinator.clipboardViewModel.startCollapseAnimation(speed: speed) { [weak self] in
-                Task { @MainActor in
-                    self?.closePanel()
-                }
-            }
+            ringCoordinator.clipboardViewModel.startCollapseAnimation(speed: speed, completion: finish)
         }
     }
 
@@ -308,10 +303,12 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
 
         let panel = OrbitPanel(
             contentRect: NSRect(origin: clampedOrigin, size: windowSize),
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        panel.title = "Orbit"
+        panel.setAccessibilityIdentifier("orbit.ring")
 
         // 创建拖拽容器视图
         let containerView = DragDropContainerView(frame: NSRect(origin: .zero, size: windowSize))
@@ -320,11 +317,15 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
 
         // 创建 SwiftUI 托管视图
         let hostingView = NSHostingView(
-            rootView: OrbitRingContainerView(coordinator: ringCoordinator) { [weak self] in
-                Task { @MainActor in
-                    self?.hide(activateSelected: false)
+            rootView: OrbitRingContainerView(
+                coordinator: ringCoordinator,
+                onCommit: { [weak self] in
+                    self?.confirm(.explicit)
+                },
+                onCancel: { [weak self] in
+                    self?.dismissImmediately()
                 }
-            }
+            )
         )
         hostingView.frame = containerView.bounds
         hostingView.autoresizingMask = [.width, .height]
@@ -335,10 +336,14 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
         // 设置容器为窗口内容视图
         panel.contentView = containerView
 
-        panel.makeKeyAndOrderFront(nil)
-
         self.panel = panel
-        self.dragDropContainer = containerView
+        panel.delegate = self
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let lostPanel = notification.object as? OrbitPanel, lostPanel === panel else { return }
+        dismissImmediately()
     }
 
     private func anchorPosition(for mousePosition: CGPoint) -> CGPoint {
@@ -354,105 +359,59 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
         } ?? NSScreen.main ?? NSScreen.screens.first!
     }
 
-    private func currentContext() -> (appId: String?, processIdentifier: pid_t?) {
-        guard let frontmost = NSWorkspace.shared.frontmostApplication else {
-            previousFrontmostApp = nil
-            return (nil, nil)
-        }
-
-        if frontmost.bundleIdentifier == Bundle.main.bundleIdentifier {
-            previousFrontmostApp = nil
-            return (nil, nil)
-        }
-
-        previousFrontmostApp = frontmost
-        let appId = AppListService.appIdentifier(for: frontmost)
-        return (appId, frontmost.processIdentifier)
+    private func currentContext() -> AppInfo? {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication,
+              frontmost != .current else { return nil }
+        return AppInfo(frontmost)
     }
 
-    private func closePanel() {
-        isShowing = false
-        isDismissing = false
-        presentationID = UUID()
-        let shouldRestorePreviousApp = shouldRestorePreviousAppOnClose
-        shouldRestorePreviousAppOnClose = false
-        let shouldPaste = shouldPasteAfterClose
-        shouldPasteAfterClose = false
-        let appToRestore = previousFrontmostApp
+    private func closePanel(paste: OrbitPaste? = nil, reopening: Bool = false) {
+        dismissalState.close()
         previousFrontmostApp = nil
         removeEventMonitors()
-        ringCoordinator.resetAfterDismiss()
+        panel?.delegate = nil
         panel?.orderOut(nil)
         panel = nil
-        dragDropContainer = nil
-        HotKeyService.shared.notifyOrbitDismissed()
-        if shouldRestorePreviousApp {
-            restorePreviousFrontmostApp(appToRestore)
-        }
-        if shouldPaste {
-            postPasteShortcut()
-        }
-    }
+        ringCoordinator.resetAfterDismiss()
+        if !reopening { HotKeyService.shared.notifyOrbitDismissed() }
 
-    /// 等原 App 重新激活后再发送 ⌘V。
-    private func postPasteShortcut() {
-        guard AXIsProcessTrusted() else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        // Let the nonactivating panel give up key focus before sending the paste to its owner.
+        guard let paste else { return }
+        let closedID = dismissalState.presentationID
+        DispatchQueue.main.async { [weak self] in
+            guard self?.dismissalState.presentationID == closedID, AXIsProcessTrusted(),
+                  paste.canDeliver(frontmost: NSWorkspace.shared.frontmostApplication,
+                                   currentChangeCount: NSPasteboard.general.changeCount) else { return }
             let source = CGEventSource(stateID: .privateState)
-            guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
-                  let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else { return }
-            keyDown.flags = .maskCommand
-            keyUp.flags = .maskCommand
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
-        }
-    }
-
-    private func restorePreviousFrontmostApp(_ app: NSRunningApplication?) {
-        guard let app, !app.isTerminated else { return }
-        guard app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        if app.isHidden {
-            app.unhide()
-        }
-        if #available(macOS 14.0, *) {
-            _ = app.activate(options: [.activateAllWindows])
-        } else {
-            _ = app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else { return }
+            down.flags = .maskCommand
+            up.flags = .maskCommand
+            down.postToPid(paste.target.processIdentifier)
+            up.postToPid(paste.target.processIdentifier)
         }
     }
 
     // MARK: - FileDragDelegate
 
-    func fileDragEntered(urls: [URL]) {
-        Task { @MainActor in
-            ringCoordinator.appViewModel.handleFileDragEntered(urls: urls)
-        }
+    func fileDragEntered(urls: [URL]) -> Bool {
+        guard dismissalState.canInteract, ringCoordinator.mode == .apps, !ringCoordinator.isTransitioning,
+              !ringCoordinator.appViewModel.isVortexVisible else { return false }
+        ringCoordinator.appViewModel.handleFileDragEntered(urls: urls)
+        return true
     }
 
-    func fileDragUpdated(location: CGPoint, isOverCenter: Bool) {
-        Task { @MainActor in
-            ringCoordinator.appViewModel.handleFileDragUpdated(isOverCenter: isOverCenter)
-        }
+    func fileDragUpdated(isOverCenter: Bool, allowed: NSDragOperation) -> NSDragOperation {
+        ringCoordinator.appViewModel.handleFileDragUpdated(isOverCenter: isOverCenter, allowed: allowed)
     }
 
     func fileDragExited() {
-        Task { @MainActor in
-            ringCoordinator.appViewModel.handleFileDragExited()
-        }
+        ringCoordinator.appViewModel.handleFileDragExited()
     }
 
-    func fileDragPerformed(urls: [URL], location: CGPoint, isOverCenter: Bool) -> Bool {
-        if Thread.isMainThread {
-            return MainActor.assumeIsolated {
-                ringCoordinator.appViewModel.handleFileDragPerformed()
-            }
-        }
-
-        return DispatchQueue.main.sync {
-            MainActor.assumeIsolated {
-                ringCoordinator.appViewModel.handleFileDragPerformed()
-            }
-        }
+    func fileDragPerformed(urls: [URL], isOverCenter: Bool, allowed: NSDragOperation) -> Bool {
+        guard dismissalState.canInteract, ringCoordinator.mode == .apps, !ringCoordinator.isTransitioning else { return false }
+        return ringCoordinator.appViewModel.handleFileDragPerformed(urls: urls, isOverCenter: isOverCenter, allowed: allowed)
     }
 
     private func setupEventMonitors() {
@@ -462,8 +421,11 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, self.isShowing else { return }
+                MainActor.assumeIsolated {
+                    guard let self, self.dismissalState.canInteract else { return }
+                    guard !self.ringCoordinator.appViewModel.isVortexVisible,
+                          !self.ringCoordinator.appViewModel.fileDragState.hasFiles,
+                          self.ringCoordinator.clipboardViewModel.canSwitchRing else { return }
                     self.ringCoordinator.toggleMode()
                 }
             }
@@ -476,8 +438,8 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
                 queue: .main
             ) { [weak self] notification in
                 let direction = notification.userInfo?["direction"] as? String
-                Task { @MainActor [weak self] in
-                    guard let self, self.isShowing else { return }
+                MainActor.assumeIsolated {
+                    guard let self, self.dismissalState.canInteract, !self.ringCoordinator.isTransitioning else { return }
                     switch self.ringCoordinator.mode {
                     case .apps:
                         if direction == "previous" {
@@ -498,87 +460,50 @@ final class OrbitWindowController: NSObject, FileDragDelegate {
 
         if localEventMonitor == nil {
             localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-                self?.handleKeyEvent(event)
+                guard let self, event.window == self.panel else { return event }
+                self.handleKeyEvent(event)
                 return nil
             }
         }
     }
 
     private func handleKeyEvent(_ event: NSEvent) {
-        switch ringCoordinator.mode {
-        case .apps:
-            handleAppKeyEvent(event)
-        case .clipboard:
-            handleClipboardKeyEvent(event)
-        }
-    }
-
-    private func handleAppKeyEvent(_ event: NSEvent) {
-        if event.keyCode == 53 { // Esc
-            Task { @MainActor in
-                self.hide(activateSelected: false)
-            }
+        if event.keyCode == 53 {
+            dismissImmediately()
             return
         }
-
-        if event.keyCode == 36 { // Enter
-            Task { @MainActor in
-                self.hide(activateSelected: true)
-            }
-            return
-        }
-
-        Task { @MainActor in
-            let result = self.ringCoordinator.appViewModel.handleKeyPress(
+        guard dismissalState.canInteract, !ringCoordinator.isTransitioning else { return }
+        if ringCoordinator.mode == .apps {
+            let result = ringCoordinator.appViewModel.handleKeyPress(
                 event.keyCode,
                 characters: event.characters,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
                 modifierFlags: event.modifierFlags
             )
-            if result == .activateAndDismiss {
-                self.hide(activateSelected: false)
-            }
+            if result == .activateAndDismiss { confirm(.explicit) }
+            return
         }
-    }
-
-    private func handleClipboardKeyEvent(_ event: NSEvent) {
-        if event.keyCode == 53 { // Esc
-            Task { @MainActor in
-                self.hide(activateSelected: false)
-            }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            if !event.isARepeat { confirm(.explicit) }
             return
         }
 
         if event.keyCode == 51 || event.keyCode == 117 { // Delete / Forward Delete
-            Task { @MainActor in
-                self.ringCoordinator.clipboardViewModel.deleteSelectedItem()
-            }
+            if !event.isARepeat { ringCoordinator.clipboardViewModel.deleteSelectedItem() }
             return
         }
 
-        if let characters = event.charactersIgnoringModifiers?.lowercased(),
-           characters == "c"
-        {
-            let currentPresentationID = presentationID
-            ringCoordinator.clipboardViewModel.copySelectedItem { [weak self] success in
-                guard success else { return }
-                Task { @MainActor in
-                    guard let self else { return }
-                    guard self.presentationID == currentPresentationID else { return }
-                    self.hide(activateSelected: false)
-                }
-            }
+        if event.charactersIgnoringModifiers?.lowercased() == "c" {
+            if !event.isARepeat { confirm(.copyOnly) }
             return
         }
 
-        Task { @MainActor in
-            _ = self.ringCoordinator.clipboardViewModel.handleKeyPress(
-                event.keyCode,
-                characters: event.characters,
-                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                modifierFlags: event.modifierFlags
-            )
-        }
+        _ = ringCoordinator.clipboardViewModel.handleKeyPress(
+            event.keyCode,
+            characters: event.characters,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            modifierFlags: event.modifierFlags
+        )
     }
 
     private func removeEventMonitors() {
@@ -654,23 +579,6 @@ struct OrbitMainView: View {
         .frame(minWidth: 300, minHeight: 250)
         .onAppear {
             checkPermission()
-        }
-        .onChange(of: hotKeyService.shouldShowOrbit) { _, shouldShow in
-            if shouldShow {
-                Task { @MainActor in
-                    OrbitWindowController.shared.show(at: hotKeyService.mouseLocation)
-                }
-            } else {
-                Task { @MainActor in
-                    if hotKeyService.shouldActivateOnDismiss {
-                        OrbitWindowController.shared.hide(activateSelected: true)
-                    } else if hotKeyService.dismissStyle == .animated {
-                        OrbitWindowController.shared.dismissAnimated()
-                    } else {
-                        OrbitWindowController.shared.dismissImmediately()
-                    }
-                }
-            }
         }
     }
 

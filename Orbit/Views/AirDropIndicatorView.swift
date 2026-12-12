@@ -8,146 +8,35 @@
 import SwiftUI
 
 /// AirDrop 指示器视图
-/// 显示系统 AirDrop 图标，支持脉冲动画和渐变到黑洞的过渡
+/// 显示系统 AirDrop 图标，支持脉冲动画和渐变到旋涡的过渡
 struct AirDropIndicatorView: View {
-    /// 当前状态
     let state: AirDropIndicatorState
-    
-    @Environment(\.colorScheme) private var colorScheme
-    
-    /// Determine if we should use dark mode appearance based on config
-    private var isDark: Bool {
-        switch OrbitConfig.cardMaterial {
-        case .white:
-            return false
-        case .black:
-            return true
-        case .system, .liquidGlass:
-            return colorScheme == .dark
-        }
-    }
-
-    /// 脉冲缩放
-    @State private var pulseScale: CGFloat = 1.0
-
-    /// 变形进度 (0 = AirDrop, 1 = 黑洞)
-    @State private var morphProgress: CGFloat = 0
-
-    /// 图标大小
-    private let iconSize: CGFloat = 60
-
-    /// 主色调（白色/浅灰）
-    private let primaryColor = Color.white
-    /// 次要色调（灰色）
-    private let secondaryColor = Color(white: 0.7)
+    var collapse: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            // AirDrop 图标
-            if state == .airdrop || state == .morphingToBlackHole {
-                VStack(spacing: 12) {
-                    // 背景圆形光晕 + 图标
-                    ZStack {
-                        // 磨砂背景确保可见性
-                        Circle()
-                            .fill(isDark ? AnyShapeStyle(Color(white: 0.28).opacity(0.9)) : AnyShapeStyle(.regularMaterial))
-                            .frame(width: 100, height: 100)
-                            .shadow(color: .black.opacity(isDark ? 0.4 : 0.15), radius: 10, x: 0, y: 5)
-                            .overlay(
-                                Circle()
-                                    .stroke(isDark ? Color.white.opacity(0.2) : Color.black.opacity(0.1), lineWidth: 1)
-                            )
-
-                        // 动态光晕
-                        Circle()
-                            .strokeBorder(
-                                isDark ? Color.white.opacity(0.1) : Color.black.opacity(0.1),
-                                lineWidth: 3
-                            )
-                            .frame(width: 90, height: 90)
-                            .blur(radius: 2)
-                            .scaleEffect(pulseScale)
-
-                        // AirDrop 图标
-                        Image(systemName: "airdrop")
-                            .font(.system(size: 50, weight: .regular))
-                            .foregroundStyle(isDark ? .white.opacity(0.9) : .black.opacity(0.8))
-                    }
-
-                    Text("Drop to Share")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(isDark ? .white.opacity(0.9) : .black.opacity(0.7))
+            if state == .airdrop {
+                VStack(spacing: 10) {
+                    Image(systemName: "airdrop")
+                        .font(.system(size: 48, weight: .regular))
+                        .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
+                        .frame(width: 92, height: 92)
+                        .ringCenterGlass(in: Circle())
+                    Text("ring.drop_share")
+                        .font(.system(size: 13, weight: .medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(
-                            Capsule()
-                                .fill(isDark ? AnyShapeStyle(Color(white: 0.28).opacity(0.9)) : AnyShapeStyle(.regularMaterial))
-                                .shadow(color: .black.opacity(isDark ? 0.3 : 0.1), radius: 4, x: 0, y: 2)
-                                .overlay(
-                                    Capsule()
-                                        .stroke(isDark ? Color.white.opacity(0.2) : Color.clear, lineWidth: 0.5)
-                                )
-                        )
+                        .ringCenterGlass()
                 }
-                .scaleEffect(pulseScale)
-                .opacity(state == .morphingToBlackHole ? Double(1 - morphProgress) : 1)
-            }
-
-            // 黑洞（渐变出现）
-            if state == .morphingToBlackHole || state == .blackHole {
-                BlackHoleView(isVisible: true)
-                    .opacity(state == .blackHole ? 1 : Double(morphProgress))
-                    .scaleEffect(state == .blackHole ? 1 : morphProgress)
+                .transition(.opacity)
+            } else if state == .morphingToVortex || state == .vortex {
+                VortexView(proximity: 1, collapse: collapse)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
         }
-        .opacity(state == .hidden ? 0 : 1)
-        .scaleEffect(state == .hidden ? 0.5 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: state)
-        .onAppear {
-            handleStateChange(state)
-        }
-        .onChange(of: state) { _, newState in
-            handleStateChange(newState)
-        }
-        .onDisappear {
-            resetAnimationState()
-        }
-    }
-
-    /// 开始脉冲动画
-    private func startPulseAnimation() {
-        pulseScale = 1.0
-        withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-            pulseScale = 1.15
-        }
-    }
-
-    /// 处理状态变化
-    private func handleStateChange(_ newState: AirDropIndicatorState) {
-        switch newState {
-        case .hidden:
-            resetAnimationState()
-
-        case .airdrop:
-            morphProgress = 0
-            startPulseAnimation()
-
-        case .morphingToBlackHole:
-            pulseScale = 1.0
-            // 开始变形动画
-            withAnimation(.easeInOut(duration: 0.5)) {
-                morphProgress = 1.0
-            }
-
-        case .blackHole:
-            pulseScale = 1.0
-            morphProgress = 1.0
-        }
-    }
-
-    private func resetAnimationState() {
-        pulseScale = 1.0
-        morphProgress = 0
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: state == .airdrop)
+        .allowsHitTesting(false)
     }
 }
 
@@ -166,8 +55,8 @@ struct AirDropIndicatorView: View {
                 HStack {
                     Button("Hidden") { state = .hidden }
                     Button("AirDrop") { state = .airdrop }
-                    Button("Morphing") { state = .morphingToBlackHole }
-                    Button("BlackHole") { state = .blackHole }
+                    Button("Morphing") { state = .morphingToVortex }
+                    Button("Vortex") { state = .vortex }
                 }
             }
             .padding()

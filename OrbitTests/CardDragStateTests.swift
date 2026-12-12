@@ -57,16 +57,16 @@ struct CardDragStateTests {
     private enum Phase: CaseIterable {
         case idle
         case dragging
-        case nearBlackHole
-        case releasedInBlackHole
+        case nearVortex
+        case releasedInVortex
         case dissolving
 
         @MainActor func state(at offset: CGSize) -> CardDragState {
             switch self {
             case .idle: .idle
             case .dragging: .dragging(offset: offset)
-            case .nearBlackHole: .nearBlackHole(offset: offset)
-            case .releasedInBlackHole: .releasedInBlackHole(offset: offset)
+            case .nearVortex: .nearVortex(offset: offset)
+            case .releasedInVortex: .releasedInVortex(offset: offset)
             case .dissolving: .dissolving(offset: offset)
             }
         }
@@ -74,8 +74,8 @@ struct CardDragStateTests {
         func accepts(_ distance: CGFloat, threshold: CGFloat) -> Bool {
             switch self {
             case .idle: true
-            case .dragging, .nearBlackHole: distance < threshold
-            case .releasedInBlackHole, .dissolving: distance == 0
+            case .dragging, .nearVortex: distance < threshold
+            case .releasedInVortex, .dissolving: distance == 0
             }
         }
     }

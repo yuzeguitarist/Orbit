@@ -28,6 +28,7 @@ struct ClipboardCardView: View {
     let windowCenter: CGPoint
     let windowBounds: CGRect
     let dragCoordinateSpaceName: String
+    let vortexActive: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -91,6 +92,7 @@ struct ClipboardCardView: View {
             windowBounds: windowBounds,
             dragCoordinateSpaceName: dragCoordinateSpaceName,
             dropActivationRadius: OrbitConfig.centerDropRadius,
+            vortexActive: vortexActive,
             usesLiquidGlass: usesLiquidGlass
         ) {
             VStack(spacing: iconTextSpacing) {
@@ -153,7 +155,7 @@ struct ClipboardCardView: View {
 
     @ViewBuilder
     private var iconView: some View {
-        if let preview = item.previewImage, item.itemTypeValue == .image {
+        if item.itemTypeValue == .image, let preview = item.previewImage {
             Image(nsImage: preview)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
@@ -215,7 +217,7 @@ struct ClipboardCardView: View {
             return "chevron.left.slash.chevron.right"
         case .image:
             return "photo"
-        case .file:
+        case .file, nil:
             return "doc"
         case .url:
             return "link"
