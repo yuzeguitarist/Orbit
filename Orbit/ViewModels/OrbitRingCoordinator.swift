@@ -42,6 +42,7 @@ final class OrbitRingCoordinator: ObservableObject {
             appViewModel.selectByIndex(0)
         }
         appViewModel.setAnchorPosition(location)
+        clipboardViewModel.invalidatePendingShare()
         clipboardViewModel.resetState()
         appViewModel.startExpandAnimation()
     }

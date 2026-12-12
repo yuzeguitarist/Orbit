@@ -372,6 +372,25 @@ struct OrbitBridgeTests {
         }
     }
 
+    @Test func releasingTheShortcutAfterDroppingForAirDropStillPresentsThatItem() async throws {
+        let payload = #"{"uniqueId":"a","itemType":"text","pasteboardType":"public.text","text":"Hello"}"#
+        try await withBridge([Self.recent, .http(200, payload)]) { bridge, _ in
+            var shared: [String] = []
+            let model = ClipboardRingViewModel(bridgeClient: bridge) { payload, finish in
+                shared.append(payload.uniqueId)
+                finish(true)
+            }
+            model.activatePresentation()
+            model.loadItemsForRing()
+            try await waitUntil { model.loadState == .loaded }
+            model.updateCardDragState(itemId: "a", state: .nearVortex(offset: .zero))
+            model.updateCardDragState(itemId: "a", state: .releasedInVortex(offset: .zero))
+            model.deactivatePresentation()
+            model.resetState()
+            try await waitUntil { shared == ["a"] }
+        }
+    }
+
     @Test func aPendingDragDeletionBlocksActionsOnAnUnrelatedSelection() async throws {
         try await withBridge([Self.recent, .pending]) { bridge, _ in
             let model = ClipboardRingViewModel(bridgeClient: bridge)

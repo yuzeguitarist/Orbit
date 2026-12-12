@@ -24,11 +24,11 @@ struct VortexTests {
         #expect(abs(dropped.targetOffset.height - 30) < 0.0001)
     }
 
-    @Test func bundledShaderPaintsARoundGoldRimWithADarkCore() throws {
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "Requires Metal"))
+    func bundledShaderPaintsARoundGoldRimWithADarkCore() throws {
         let bundle = Bundle(for: AppDelegate.self)
         _ = try #require(bundle.url(forResource: "default", withExtension: "metallib"))
         // Virtualized runners without Metal can verify packaging only.
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
 
         let image = try #require(ImageRenderer(content: VortexView(proximity: 1)).cgImage)
         let pixels = NSBitmapImageRep(cgImage: image)
@@ -66,8 +66,8 @@ struct VortexTests {
         #expect(gold > 10)
     }
 
-    @Test func infallErodesTheCardFromTheCenterBeforeItVanishes() throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "Requires Metal"))
+    func infallErodesTheCardFromTheCenterBeforeItVanishes() throws {
         let middle = try card(progress: 0.45)
         #expect(try #require(middle.colorAt(x: 80, y: 80)).alphaComponent < 0.05)
         let colors = (50..<110).flatMap { x in
@@ -82,8 +82,8 @@ struct VortexTests {
         })
     }
 
-    @Test func anOffCenterDropTurnsAndDrawsTheRemainingMaterialInward() throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "Requires Metal"))
+    func anOffCenterDropTurnsAndDrawsTheRemainingMaterialInward() throws {
         // The card starts 40 points right of the mouth. Straight shrinkage would leave y unchanged.
         let frame = try card(progress: 0.53, x: 40)
         var area = 0.0, xSum = 0.0, ySum = 0.0

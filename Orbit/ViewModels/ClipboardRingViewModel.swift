@@ -35,6 +35,7 @@ final class ClipboardRingViewModel: ObservableObject {
     private var isPresentationActive = false
     private var pendingStartAnimation = false
     private var loadRequestId = UUID()
+    private var shareRequestId = UUID()
     private var loadTask: Task<Void, Never>?
     private var copyTask: Task<Void, Never>?
     private var requiresExplicitSelection = false
@@ -46,9 +47,14 @@ final class ClipboardRingViewModel: ObservableObject {
     var deletePromptShown = false
 
     private let bridgeClient: OrbitBridgeClient
+    private let presentShare: (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void
 
-    init(bridgeClient: OrbitBridgeClient = .shared) {
+    init(bridgeClient: OrbitBridgeClient = .shared,
+         presentShare: @escaping (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void = {
+             ClipboardShareService.shared.share(payload: $0, completion: $1)
+         }) {
         self.bridgeClient = bridgeClient
+        self.presentShare = presentShare
     }
 
     private var visibleCount: Int {
@@ -77,6 +83,7 @@ final class ClipboardRingViewModel: ObservableObject {
     }
 
     func loadItemsForRing() {
+        invalidatePendingShare()
         clearItems()
         loadState = .loading
         loadTask = Task { [weak self, bridgeClient] in
@@ -405,19 +412,29 @@ final class ClipboardRingViewModel: ObservableObject {
         }
     }
 
+    // A completed drop survives shortcut release. Supersede it on the next
+    // presentation or drop so a stale response cannot open a sharing sheet.
+    func invalidatePendingShare() {
+        shareRequestId = UUID()
+    }
+
     private func shareItem(_ itemId: String) {
         let requestId = loadRequestId
+        let shareId = UUID()
+        shareRequestId = shareId
         loadState = .loaded
         Task { [weak self, bridgeClient] in
             do {
                 let payload = try await bridgeClient.fetchItemPayload(itemId)
-                guard let self, self.loadRequestId == requestId, self.isPresentationActive else { return }
-                ClipboardShareService.shared.share(payload: payload) { [weak self] success in
-                    guard !success, let self, self.loadRequestId == requestId else { return }
+                guard let self, self.shareRequestId == shareId else { return }
+                self.presentShare(payload) { [weak self] success in
+                    guard !success, let self, self.shareRequestId == shareId,
+                          self.loadRequestId == requestId, self.isPresentationActive else { return }
                     self.loadState = .failed(NSLocalizedString("clipboard.airdrop.unavailable", comment: ""))
                 }
             } catch {
-                guard let self, self.loadRequestId == requestId else { return }
+                guard let self, self.shareRequestId == shareId, self.loadRequestId == requestId,
+                      self.isPresentationActive else { return }
                 self.loadState = .failed(error.localizedDescription)
             }
         }
