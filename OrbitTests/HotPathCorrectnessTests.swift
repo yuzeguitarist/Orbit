@@ -108,6 +108,24 @@ struct HotPathCorrectnessTests {
         }
     }
 
+    @Test func clipboardSummaryCodingRoundTripsWithoutPersistingDerivedText() throws {
+        let summary = OrbitClipboardSummary(
+            uniqueId: "fixture", itemType: "text", pasteboardType: "public.utf8-plain-text",
+            title: "  Title\nwith whitespace  ", subtitle: "  subtitle\t text ",
+            previewText: nil, previewImageData: nil, timestamp: 42,
+            appName: "Orbit", appPath: "/Applications/Orbit.app", filePaths: nil,
+            urlString: nil, isTemporary: false
+        )
+
+        let encoded = try JSONEncoder().encode(summary)
+        let decoded = try JSONDecoder().decode(OrbitClipboardSummary.self, from: encoded)
+
+        #expect(decoded == summary)
+        #expect(decoded.normalizedDisplayTitle == "Title with whitespace")
+        #expect(decoded.normalizedSubtitle == "subtitle text")
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("normalizedDisplayTitle"))
+    }
+
     @Test func applicationFirstLettersMatchTheReferenceAcrossScriptsAndPrefixes() {
         let names = [
             "", " ", "Safari", "safari", "1Password", "!!!Xcode", "Éditeur", "éclair",
