@@ -261,7 +261,7 @@ struct AppCardView: View {
     let windowBounds: CGRect
     let dragCoordinateSpaceName: String
 
-    private var cardSize: CardSize { OrbitConfig.cardSize }
+    private let cardSize = OrbitConfig.cardSize
     private var contentRotation: Double {
         guard OrbitConfig.lockRingItemsUpright else { return 0 }
         return -(orbitAngle + rotation)
@@ -347,7 +347,8 @@ struct ArcLayout {
 
         let anglePerCard = Self.anglePerCard(for: totalCount)
         let totalArc = Double(max(totalCount - 1, 0)) * anglePerCard
-        let baseRadius = OrbitConfig.cardSize.orbitRadius
+        let cardSize = OrbitConfig.cardSize
+        let baseRadius = cardSize.orbitRadius
 
         // 当弧长超过270度时，开始增大半径
         let thresholdArc: Double = 270
@@ -399,8 +400,9 @@ struct ArcLayout {
     static func windowSize(forAppCount count: Int) -> CGFloat {
         let anglePerCard = anglePerCard(for: count)
         let totalArc = Double(max(count - 1, 0)) * anglePerCard
-        let baseRadius = OrbitConfig.cardSize.orbitRadius
-        let cardHeight = OrbitConfig.cardSize.cardHeight
+        let cardSize = OrbitConfig.cardSize
+        let baseRadius = cardSize.orbitRadius
+        let cardHeight = cardSize.cardHeight
 
         let thresholdArc: Double = 270
         let radius: CGFloat

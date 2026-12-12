@@ -57,7 +57,9 @@ struct VortexCaptureModifier: ViewModifier, Animatable {
         }
 
         // Even a disabled layerEffect rasterizes live glass without its backdrop.
-        if t == 0 {
+        if t >= 1 {
+            movingCard.opacity(0)
+        } else if t == 0 {
             movingCard
         } else {
             let scale = pow(1 - t * t, 1.5)

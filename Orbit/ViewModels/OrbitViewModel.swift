@@ -65,6 +65,7 @@ final class OrbitViewModel: ObservableObject {
 
     private var letterMatchCache: [Character: [Int]] = [:] // 首字母匹配缓存
     private var currentLetterIndex: [Character: Int] = [:] // 当前字母循环索引
+    private var appIndicesByProcessIdentifier: [pid_t: Int] = [:]
     private var contextAppId: String?
     private var animationSequenceId = UUID()
     private var dissolveSequenceIds: [pid_t: UUID] = [:]
@@ -90,7 +91,8 @@ final class OrbitViewModel: ObservableObject {
 
     var vortexProximity: CGFloat {
         guard let (pid, state) = cardDragStates.first,
-              let index = visibleApps.firstIndex(where: { $0.processIdentifier == pid }) else { return 0 }
+              let index = appIndicesByProcessIdentifier[pid],
+              visibleApps.indices.contains(index) else { return 0 }
         let slot = index - visibleApps.startIndex
         let layout = ArcLayout(index: slot, totalCount: visibleApps.count, selectedIndex: -1,
                                animationProgress: getCardAnimationProgress(index: slot))
@@ -387,7 +389,8 @@ final class OrbitViewModel: ObservableObject {
         guard isExpanding || isFullyExpanded, fileDragState == .idle,
               cardDragStates.isEmpty || current.isDragging,
               !current.isEquivalentForRendering(to: state),
-              let app = visibleApps.first(where: { $0.processIdentifier == pid }) else { return }
+              let appIndex = appIndicesByProcessIdentifier[pid],
+              visibleApps.indices.contains(appIndex) else { return }
         requiresExplicitSelection = true
         var transaction = Transaction()
         transaction.disablesAnimations = state.isDragging || current.isDragging
@@ -397,7 +400,7 @@ final class OrbitViewModel: ObservableObject {
 
         if state.isReleasedInVortex {
             // A confirmed drop owns the quit request, even if the modifier is released during animation.
-            guard current.isDragging, app.terminate() else {
+            guard current.isDragging, apps[appIndex].terminate() else {
                 cardDragStates[pid] = nil
                 return
             }
@@ -415,8 +418,10 @@ final class OrbitViewModel: ObservableObject {
     private func buildLetterCache() {
         letterMatchCache.removeAll()
         currentLetterIndex.removeAll()
+        appIndicesByProcessIdentifier.removeAll(keepingCapacity: true)
 
         for (index, app) in apps.enumerated() {
+            appIndicesByProcessIdentifier[app.processIdentifier] = index
             if let letter = app.firstLetter {
                 if letterMatchCache[letter] == nil {
                     letterMatchCache[letter] = []

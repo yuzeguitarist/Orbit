@@ -95,6 +95,32 @@ struct AppListServiceTests {
         }
     }
 
+
+    @Test func letterNormalizationMatchesTheOriginalTransformOnFreshAndRepeatedNames() {
+        func reference(_ name: String) -> Character? {
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else { return nil }
+            let latinized = trimmedName.applyingTransform(.toLatin, reverse: false) ?? trimmedName
+            let stripped = latinized.applyingTransform(.stripDiacritics, reverse: false) ?? latinized
+            guard let firstLetter = stripped.unicodeScalars.first(where: CharacterSet.letters.contains) else { return nil }
+            return String(firstLetter).uppercased().first
+        }
+
+        let fixed = [
+            "", "   ", "123", "123 Browser", "--Safari", "微信 Browser", "腾讯视频",
+            "  Éditeur ", "ångström", "中文", "123 腾讯视频", "_Xcode", "Ωmega", "🙂App"
+        ]
+        let generated = (0..<80).map { index in
+            ["App\(index)", "工具\(index)", "État\(index)", "\(index) Safari", "前缀\(index)Browser"][index % 5]
+        }
+
+        for name in fixed + generated {
+            let expected = reference(name)
+            #expect(AppNameLetterNormalizer.firstLetter(of: name) == expected)
+            #expect(AppNameLetterNormalizer.firstLetter(of: name) == expected)
+        }
+    }
+
     @Test func recentAppsAlternateWithoutPredictionChangingTheTarget() {
         let candidates = [candidate("old", 1), candidate("A", 2), candidate("B", 3)]
         var history = AppUsageHistory()

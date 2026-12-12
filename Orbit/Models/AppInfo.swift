@@ -32,15 +32,8 @@ struct AppInfo: Hashable {
         AppListService.shared.icon(for: application, appID: id, bundleURL: bundleURL)
     }
 
-    /// 展示快照和键盘导航共用同一次转写。
     private static func firstLetter(of name: String) -> Character? {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return nil }
-
-        let latinized = trimmedName.applyingTransform(.toLatin, reverse: false) ?? trimmedName
-        let stripped = latinized.applyingTransform(.stripDiacritics, reverse: false) ?? latinized
-        guard let firstLetter = stripped.unicodeScalars.first(where: CharacterSet.letters.contains) else { return nil }
-        return String(firstLetter).uppercased().first
+        AppNameLetterNormalizer.firstLetter(of: name)
     }
 
     private var isCurrentInstance: Bool {
