@@ -169,7 +169,7 @@ final class OrbitGlobalHotKeyTests: OrbitUITestCase {
 
     private func recordShortcut(_ key: XCUIKeyboardKey, modifiers: XCUIElement.KeyModifierFlags = [], display: String) {
         app.buttons["settings.trigger.shortcut.record"].click()
-        app.windows["Settings"].typeKey(key, modifierFlags: modifiers)
+        settingsWindow.typeKey(key, modifierFlags: modifiers)
         XCTAssertEqual(app.staticTexts["settings.trigger.shortcut.value"].value as? String, display)
     }
 

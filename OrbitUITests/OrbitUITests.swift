@@ -13,6 +13,11 @@ class OrbitUITestCase: XCTestCase {
     private let defaultsSuite = "OrbitUITests.\(UUID().uuidString)"
     private(set) var app: XCUIApplication!
 
+    // Launch tests run in multiple languages, so the window title varies.
+    var settingsWindow: XCUIElement {
+        app.windows.containing(.popUpButton, identifier: "settings.trigger.modifier").element
+    }
+
     override func setUp() async throws {
         continueAfterFailure = false
         #if DEBUG

@@ -14,7 +14,7 @@ final class OrbitUITestsLaunchTests: OrbitUITestCase {
 
     func testLaunch() {
         app.launch()
-        let settings = app.windows["Settings"]
+        let settings = settingsWindow
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         XCTAssertTrue(settings.buttons["settings.trigger.shortcut.record"].isHittable)
 

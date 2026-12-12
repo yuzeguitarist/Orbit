@@ -71,7 +71,7 @@ final class OrbitSettingsTests: OrbitUITestCase {
     }
 
     func testHoverFeedbackPersistsWithoutAMenuBarVisibilityControl() {
-        let scroll = app.windows["Settings"].scrollViews.firstMatch
+        let scroll = settingsWindow.scrollViews.firstMatch
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         scroll.scroll(byDeltaX: 0, deltaY: -scroll.frame.height)
         let feedback = app.descendants(matching: .any)["settings.hover_feedback"]
