@@ -278,17 +278,23 @@ struct AppListServiceTests {
     }
 
     @Test func windowFilterIncludesOffscreenWindowsButRejectsOverlaysAndEmptyBounds() {
-        func window(_ pid: Int, layer: Int = 0, bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 600)) -> [String: Any] {
+        func window(_ pid: Int, layer: Int = 0, bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 600)) -> NSDictionary {
             [
                 kCGWindowOwnerPID as String: pid,
                 kCGWindowLayer as String: layer,
                 kCGWindowBounds as String: bounds.dictionaryRepresentation,
                 kCGWindowAlpha as String: 0,
                 kCGWindowIsOnscreen as String: false
-            ]
+            ] as NSDictionary
         }
+        let missingXBounds = [
+            kCGWindowOwnerPID as String: 5,
+            kCGWindowLayer as String: 0,
+            kCGWindowBounds as String: ["Y": 0, "Width": 800, "Height": 600] as NSDictionary
+        ] as NSDictionary
         let windows = [window(1), window(1), window(2, layer: 8), window(3, bounds: .zero),
-                       window(-1), window(0), window(Int.max), [kCGWindowOwnerPID as String: 4]]
+                       window(-1), window(0), window(Int.max), [kCGWindowOwnerPID as String: 4] as NSDictionary,
+                       missingXBounds]
         #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: windows) == [1])
     }
 }

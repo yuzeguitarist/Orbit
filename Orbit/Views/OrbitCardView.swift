@@ -266,24 +266,15 @@ struct OrbitCardView<Content: View>: View {
     }
 
     private func maxRadiusAlong(direction: CGVector, fallbackRadius: CGFloat) -> CGFloat {
-        let safeBounds = windowBounds.insetBy(
-            dx: cardWidth * 0.5 + edgeInset,
-            dy: cardHeight * 0.5 + edgeInset
+        DragGeometry.maxRadiusAlong(
+            direction: direction,
+            windowCenter: windowCenter,
+            safeBounds: windowBounds.insetBy(
+                dx: cardWidth * 0.5 + edgeInset,
+                dy: cardHeight * 0.5 + edgeInset
+            ),
+            fallbackRadius: fallbackRadius
         )
-        guard safeBounds.width > 0, safeBounds.height > 0 else { return fallbackRadius }
-
-        var candidates: [CGFloat] = []
-        if abs(direction.dx) > 0.0001 {
-            candidates.append((safeBounds.minX - windowCenter.x) / direction.dx)
-            candidates.append((safeBounds.maxX - windowCenter.x) / direction.dx)
-        }
-        if abs(direction.dy) > 0.0001 {
-            candidates.append((safeBounds.minY - windowCenter.y) / direction.dy)
-            candidates.append((safeBounds.maxY - windowCenter.y) / direction.dy)
-        }
-
-        let positive = candidates.filter { $0 > 0 }
-        return positive.min() ?? fallbackRadius
     }
 
     private func clampOffsetToBounds(_ offset: CGSize) -> CGSize {

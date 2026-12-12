@@ -34,7 +34,69 @@ nonisolated struct OrbitClipboardSummary: Codable, Identifiable, Equatable {
     let urlString: String?
     let isTemporary: Bool
 
+    let normalizedDisplayTitle: String
+    let normalizedSubtitle: String?
+
     var id: String { uniqueId }
+
+    enum CodingKeys: String, CodingKey {
+        case uniqueId, itemType, pasteboardType, title, subtitle, previewText, previewImageData
+        case timestamp, appName, appPath, filePaths, urlString, isTemporary
+    }
+
+    init(
+        uniqueId: String,
+        itemType: String,
+        pasteboardType: String,
+        title: String,
+        subtitle: String?,
+        previewText: String?,
+        previewImageData: Data?,
+        timestamp: Int64,
+        appName: String,
+        appPath: String,
+        filePaths: [String]?,
+        urlString: String?,
+        isTemporary: Bool
+    ) {
+        self.uniqueId = uniqueId
+        self.itemType = itemType
+        self.pasteboardType = pasteboardType
+        self.title = title
+        self.subtitle = subtitle
+        self.previewText = previewText
+        self.previewImageData = previewImageData
+        self.timestamp = timestamp
+        self.appName = appName
+        self.appPath = appPath
+        self.filePaths = filePaths
+        self.urlString = urlString
+        self.isTemporary = isTemporary
+
+        normalizedDisplayTitle = ClipboardTextFormatter.normalizedText(
+            Self.displayTitle(previewText: previewText, title: title)
+        )
+        normalizedSubtitle = subtitle.map(ClipboardTextFormatter.normalizedText)
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            uniqueId: try container.decode(String.self, forKey: .uniqueId),
+            itemType: try container.decode(String.self, forKey: .itemType),
+            pasteboardType: try container.decode(String.self, forKey: .pasteboardType),
+            title: try container.decode(String.self, forKey: .title),
+            subtitle: try container.decodeIfPresent(String.self, forKey: .subtitle),
+            previewText: try container.decodeIfPresent(String.self, forKey: .previewText),
+            previewImageData: try container.decodeIfPresent(Data.self, forKey: .previewImageData),
+            timestamp: try container.decode(Int64.self, forKey: .timestamp),
+            appName: try container.decode(String.self, forKey: .appName),
+            appPath: try container.decode(String.self, forKey: .appPath),
+            filePaths: try container.decodeIfPresent([String].self, forKey: .filePaths),
+            urlString: try container.decodeIfPresent(String.self, forKey: .urlString),
+            isTemporary: try container.decode(Bool.self, forKey: .isTemporary)
+        )
+    }
 }
 
 extension OrbitClipboardSummary {
@@ -44,6 +106,10 @@ extension OrbitClipboardSummary {
     }
 
     var displayTitle: String {
+        Self.displayTitle(previewText: previewText, title: title)
+    }
+
+    private nonisolated static func displayTitle(previewText: String?, title: String) -> String {
         if let previewText, !previewText.isEmpty {
             return previewText
         }

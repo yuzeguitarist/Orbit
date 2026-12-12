@@ -6,6 +6,7 @@
 //
 
 import CoreGraphics
+import Foundation
 
 enum WindowVisibilityChecker {
     /// 包括其他空间、隐藏和最小化的窗口；不读取窗口标题或内容。
@@ -13,23 +14,29 @@ enum WindowVisibilityChecker {
         guard let infoList = CGWindowListCopyWindowInfo(
             [.optionAll, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else { return nil }
+        ) as? [NSDictionary] else { return nil }
         return windowOwnerProcessIdentifiers(in: infoList)
     }
 
-    static func windowOwnerProcessIdentifiers(in infoList: [[String: Any]]) -> Set<pid_t> {
-        Set(infoList.compactMap { info in
+    static func windowOwnerProcessIdentifiers(in infoList: [NSDictionary]) -> Set<pid_t> {
+        var owners = Set<pid_t>()
+        owners.reserveCapacity(infoList.count)
+        for info in infoList {
             guard let owner = info[kCGWindowOwnerPID as String] as? Int,
                   let pid = pid_t(exactly: owner), pid > 0,
-                  isApplicationWindow(info) else { return nil }
-            return pid
-        })
+                  isApplicationWindow(info) else { continue }
+            owners.insert(pid)
+        }
+        return owners
     }
 
-    private static func isApplicationWindow(_ info: [String: Any]) -> Bool {
+    private static func isApplicationWindow(_ info: NSDictionary) -> Bool {
         guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
-              let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
-              let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { return false }
-        return bounds.width > 1 && bounds.height > 1
+              let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+              boundsDict["X"] as? CGFloat != nil,
+              boundsDict["Y"] as? CGFloat != nil,
+              let width = boundsDict["Width"] as? CGFloat,
+              let height = boundsDict["Height"] as? CGFloat else { return false }
+        return width > 1 && height > 1
     }
 }
