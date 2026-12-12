@@ -80,6 +80,11 @@ struct ClipboardCardView: View {
         )
         let iconYOffset: CGFloat = -2
         let contentYOffset: CGFloat = 2
+        let title = truncatedTitle
+        let subtitle = item.subtitle.flatMap { rawSubtitle -> String? in
+            guard !rawSubtitle.isEmpty else { return nil }
+            return ClipboardTextFormatter.truncatedNormalizedText(item.normalizedSubtitle ?? "", limit: subtitleLimit)
+        }
 
         OrbitCardView(
             isSelected: isSelected,
@@ -102,10 +107,10 @@ struct ClipboardCardView: View {
 
                 ViewThatFits(in: .vertical) {
                     VStack(spacing: textSpacing) {
-                        titleText(fontSize: titleFontSize, maxWidth: textMaxWidth)
-                        subtitleText(fontSize: subtitleFontSize, maxWidth: textMaxWidth, limit: subtitleLimit)
+                        titleText(title, fontSize: titleFontSize, maxWidth: textMaxWidth)
+                        subtitleText(subtitle, fontSize: subtitleFontSize, maxWidth: textMaxWidth)
                     }
-                    titleText(fontSize: titleFontSize, maxWidth: textMaxWidth)
+                    titleText(title, fontSize: titleFontSize, maxWidth: textMaxWidth)
                 }
                 .frame(maxWidth: textMaxWidth, maxHeight: textAreaHeight, alignment: .center)
             }
@@ -117,11 +122,11 @@ struct ClipboardCardView: View {
     }
 
     private var truncatedTitle: String {
-        truncatedText(item.displayTitle, limit: 9)
+        ClipboardTextFormatter.truncatedNormalizedText(item.normalizedDisplayTitle, limit: 9)
     }
 
-    private func titleText(fontSize: CGFloat, maxWidth: CGFloat) -> some View {
-        Text(truncatedTitle)
+    private func titleText(_ title: String, fontSize: CGFloat, maxWidth: CGFloat) -> some View {
+        Text(title)
             .font(.system(size: fontSize, weight: .regular))
             .foregroundColor(primaryTextColor)
             .lineLimit(1)
@@ -131,9 +136,9 @@ struct ClipboardCardView: View {
     }
 
     @ViewBuilder
-    private func subtitleText(fontSize: CGFloat, maxWidth: CGFloat, limit: Int) -> some View {
-        if let subtitle = item.subtitle, !subtitle.isEmpty {
-            Text(truncatedText(subtitle, limit: limit))
+    private func subtitleText(_ subtitle: String?, fontSize: CGFloat, maxWidth: CGFloat) -> some View {
+        if let subtitle {
+            Text(subtitle)
                 .font(.system(size: fontSize, weight: .regular))
                 .foregroundColor(secondaryTextColor)
                 .lineLimit(1)
@@ -141,16 +146,6 @@ struct ClipboardCardView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: maxWidth, alignment: .center)
         }
-    }
-
-    private func truncatedText(_ text: String, limit: Int) -> String {
-        guard limit > 0 else { return "" }
-        let normalized = text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard normalized.count > limit else { return normalized }
-        return String(normalized.prefix(limit)) + "..."
     }
 
     @ViewBuilder
