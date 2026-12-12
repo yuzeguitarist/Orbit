@@ -58,3 +58,7 @@ Packages/
 **/Secrets.*
 xcuserdata/
 build_packaging/
+
+# Local performance data
+.derivedData/
+.cyclegrain/

@@ -32,7 +32,7 @@ struct ClipboardCardView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private var cardSize: CardSize { OrbitConfig.cardSize }
+    private let cardSize = OrbitConfig.cardSize
     private var iconSize: CGFloat { cardSize.iconSize * 0.9 }
 
     private var isDarkCard: Bool {
@@ -144,13 +144,7 @@ struct ClipboardCardView: View {
     }
 
     private func truncatedText(_ text: String, limit: Int) -> String {
-        guard limit > 0 else { return "" }
-        let normalized = text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard normalized.count > limit else { return normalized }
-        return String(normalized.prefix(limit)) + "..."
+        ClipboardTextTruncation.truncate(text, limit: limit)
     }
 
     @ViewBuilder
