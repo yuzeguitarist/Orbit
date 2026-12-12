@@ -99,13 +99,14 @@
 "ring.next_page" = "Nächste Seite";
 "ring.no_apps" = "Keine weiteren Apps";
 "ring.drop_share" = "Zum Teilen loslassen";
+"clipboard.airdrop.unavailable" = "AirDrop konnte nicht gestartet werden.";
 "clipboard.deck.connecting" = "Verbindung zu Deck wird hergestellt…";
 "clipboard.deck.empty" = "Zwischenablageverlauf ist leer";
 "clipboard.deck.unavailable" = "Öffne Deck und verwende eine offiziell signierte Version von Orbit.";
 "clipboard.deck.authorization" = "Authentifiziere dich in Deck und versuche es erneut.";
 "clipboard.deck.invalidResponse" = "Ungültige Antwort von Deck.";
 "clipboard.deck.actionFailed" = "Deck-Aktion fehlgeschlagen. Öffne den Ring erneut und versuche es noch mal.";
-"settings.trigger.shift_toggle_hint" = "Mit der Umschalttaste wechselst du zwischen App- und Zwischenablagering.";
+"settings.trigger.shift_toggle_hint" = "Mit der Umschalttaste wechselst du zwischen App- und Zwischenablagering. Wenn der Kurzbefehl die Umschalttaste verwendet, tippe auf die andere Umschalttaste.";
 "settings.usage.function" = "- Mit einer einzelnen F-Taste bleibt der Ring geöffnet. Drücke sie erneut zum Schließen.";
 "settings.usage.clipboard" = "- Klicke zum Einfügen auf einen Eintrag oder drücke C zum Kopieren.";
 "ring.drop_quit" = "Zum Beenden loslassen";

@@ -187,6 +187,15 @@ struct HotKeyServiceTests {
             .actions.contains(.dismiss(activate: false)))
     }
 
+    @Test func clipboardFailureLeavesShiftAvailableWhileThePanelIsVisible() {
+        var state = HotKeyState()
+        let config = configuration()
+        _ = state.keyDown(48, flags: .command, isRepeat: false, config: config)
+        _ = state.flagsChanged([], at: 1, config: config)
+        #expect(state.shiftChanged(pressed: true, presentationIsVisible: true).consumed)
+        #expect(state.shiftChanged(pressed: false, presentationIsVisible: true).toggle)
+    }
+
     @Test func quickModifierReleaseInvalidatesPendingHold() {
         var state = HotKeyState()
         let config = configuration()
@@ -274,6 +283,8 @@ struct HotKeyServiceTests {
         let result = state.keyDown(49, flags: [.control, .shift], isRepeat: false, config: config)
         #expect(result.actions.contains(.show(.custom(shortcut))))
         #expect(state.usesShiftAsTrigger)
+        #expect(state.shiftChanged(pressed: true, bothPressed: true).toggle)
+        #expect(!state.shiftChanged(pressed: true, bothPressed: false).toggle)
         #expect(!state.shiftChanged(pressed: true).consumed)
         #expect(!state.shiftChanged(pressed: false).toggle)
         #expect(!state.flagsChanged([.control, .shift], at: 0, config: config).contains(.dismiss(activate: true)))

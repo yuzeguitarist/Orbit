@@ -99,13 +99,14 @@
 "ring.next_page" = "Næste side";
 "ring.no_apps" = "Ingen andre apps";
 "ring.drop_share" = "Slip for at dele";
+"clipboard.airdrop.unavailable" = "AirDrop kunne ikke starte.";
 "clipboard.deck.connecting" = "Opretter forbindelse til Deck…";
 "clipboard.deck.empty" = "Ingen udklipshistorik";
 "clipboard.deck.unavailable" = "Åbn Deck, og brug en officielt signeret udgave af Orbit.";
 "clipboard.deck.authorization" = "Godkend i Deck, og prøv igen.";
 "clipboard.deck.invalidResponse" = "Deck returnerede et ugyldigt svar.";
 "clipboard.deck.actionFailed" = "Deck kunne ikke udføre handlingen. Åbn udklipsringen igen, og prøv igen.";
-"settings.trigger.shift_toggle_hint" = "Tryk på Skift for at skifte mellem app- og udklipsringen.";
+"settings.trigger.shift_toggle_hint" = "Tryk på Skift for at skifte mellem app- og udklipsringen. Hvis genvejen bruger Skift, skal du trykke på den anden Skift-tast.";
 "settings.usage.function" = "- Brug en F-tast alene for at holde ringen åben. Tryk igen for at lukke den.";
 "settings.usage.clipboard" = "- Klik for at indsætte et udklip, eller tryk på C for at kopiere det.";
 "ring.drop_quit" = "Slip for at slutte";

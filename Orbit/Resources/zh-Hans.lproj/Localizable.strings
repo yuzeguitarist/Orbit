@@ -71,7 +71,7 @@
 "settings.trigger.shortcut.clear" = "清除";
 "settings.trigger.shortcut.hint" = "使用修饰键组合或 F 功能键，按 Esc 取消录入。";
 "settings.trigger.shortcut.recording_hint" = "请按下你的快捷键。";
-"settings.trigger.shift_toggle_hint" = "使用 Shift 在应用环与剪贴板环之间切换。";
+"settings.trigger.shift_toggle_hint" = "使用 Shift 在应用环与剪贴板环之间切换。如果快捷键包含 Shift，请轻按另一侧的 Shift 键。";
 "settings.trigger.shortcut.needs_modifier" = "请使用 Command、Option 或 Control 与其他按键的组合，或单独使用 F 功能键。";
 "modifier.disabled" = "关闭";
 
@@ -100,6 +100,7 @@
 "ring.next_page" = "下一页";
 "ring.no_apps" = "没有其他应用";
 "ring.drop_share" = "松开以共享";
+"clipboard.airdrop.unavailable" = "无法启动隔空投送。";
 "clipboard.deck.connecting" = "正在连接 Deck…";
 "clipboard.deck.empty" = "暂无剪贴板历史";
 "clipboard.deck.unavailable" = "请启动 Deck，并确认使用的是官方签名的 Orbit。";

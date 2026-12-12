@@ -78,7 +78,8 @@ struct OrbitRingView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default, choose)
-                    .accessibilityLabel(app.name)
+                    .accessibilityLabel(displayApps.contains { $0.name == app.name && $0.processIdentifier != pid }
+                                        ? "\(app.name) (\(pid))" : app.name)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("orbit.app.\(app.id)")
                 }
@@ -105,6 +106,7 @@ struct OrbitRingView: View {
                         .zIndex(2001)
                     if viewModel.airDropIndicatorState == .vortex {
                         VortexPrompt(action: "ring.drop_trash")
+                            .onAppear { viewModel.trashPromptShown = true }
                             .position(center)
                             .zIndex(2002)
                     }

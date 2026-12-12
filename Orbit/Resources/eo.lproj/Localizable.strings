@@ -99,13 +99,14 @@
 "ring.next_page" = "Sekva paĝo";
 "ring.no_apps" = "Neniu alia aplikaĵo";
 "ring.drop_share" = "Lasu por kunhavigi";
+"clipboard.airdrop.unavailable" = "Ne eblis komenci AirDrop.";
 "clipboard.deck.connecting" = "Konektante al Deck…";
 "clipboard.deck.empty" = "La tonduja historio estas malplena";
 "clipboard.deck.unavailable" = "Malfermu Deck kaj uzu oficiale subskribitan version de Orbit.";
 "clipboard.deck.authorization" = "Aŭtentigu vin en Deck kaj reprovu.";
 "clipboard.deck.invalidResponse" = "Deck liveris nevalidan respondon.";
 "clipboard.deck.actionFailed" = "Deck ne povis plenumi la agon. Remalfermu la tondujan ringon kaj reprovu.";
-"settings.trigger.shift_toggle_hint" = "Per Majusklo ŝanĝu inter la aplikaĵa kaj tonduja ringoj.";
+"settings.trigger.shift_toggle_hint" = "Per Majusklo ŝanĝu inter la aplikaĵa kaj tonduja ringoj. Se la fulmoklavo uzas Majusklon, premu la alian majusklan klavon.";
 "settings.usage.function" = "- Uzu solan F-klavon por teni la ringon malfermita. Premu ĝin denove por fermi.";
 "settings.usage.clipboard" = "- Klaku por alglui tondujaĵon aŭ premu C por kopii ĝin.";
 "ring.drop_quit" = "Lasu por ĉesigi";

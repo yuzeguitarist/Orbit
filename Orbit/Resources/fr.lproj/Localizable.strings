@@ -99,13 +99,14 @@
 "ring.next_page" = "Page suivante";
 "ring.no_apps" = "Aucune autre app";
 "ring.drop_share" = "Déposer pour partager";
+"clipboard.airdrop.unavailable" = "Impossible de lancer AirDrop.";
 "clipboard.deck.connecting" = "Connexion à Deck…";
 "clipboard.deck.empty" = "Historique du presse-papiers vide";
 "clipboard.deck.unavailable" = "Ouvrez Deck et utilisez une version officiellement signée d’Orbit.";
 "clipboard.deck.authorization" = "Authentifiez-vous dans Deck, puis réessayez.";
 "clipboard.deck.invalidResponse" = "Réponse de Deck non valide.";
 "clipboard.deck.actionFailed" = "Deck n’a pas pu terminer l’action. Rouvrez l’anneau du presse-papiers et réessayez.";
-"settings.trigger.shift_toggle_hint" = "Appuyez sur Maj pour passer des apps au presse-papiers et inversement.";
+"settings.trigger.shift_toggle_hint" = "Appuyez sur Maj pour passer des apps au presse-papiers et inversement. Si le raccourci utilise Maj, appuyez sur l’autre touche Maj.";
 "settings.usage.function" = "- Une touche F utilisée seule maintient l’anneau ouvert. Appuyez à nouveau pour le fermer.";
 "settings.usage.clipboard" = "- Cliquez sur un élément pour le coller ou appuyez sur C pour le copier.";
 "ring.drop_quit" = "Relâcher pour quitter";

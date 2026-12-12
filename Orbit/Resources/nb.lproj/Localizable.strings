@@ -99,13 +99,14 @@
 "ring.next_page" = "Neste side";
 "ring.no_apps" = "Ingen andre apper";
 "ring.drop_share" = "Slipp for å dele";
+"clipboard.airdrop.unavailable" = "Kunne ikke starte AirDrop.";
 "clipboard.deck.connecting" = "Kobler til Deck…";
 "clipboard.deck.empty" = "Ingen utklippshistorikk";
 "clipboard.deck.unavailable" = "Åpne Deck og bruk en offisielt signert versjon av Orbit.";
 "clipboard.deck.authorization" = "Godkjenn i Deck og prøv igjen.";
 "clipboard.deck.invalidResponse" = "Ugyldig svar fra Deck.";
 "clipboard.deck.actionFailed" = "Deck kunne ikke fullføre handlingen. Åpne utklippsringen på nytt og prøv igjen.";
-"settings.trigger.shift_toggle_hint" = "Trykk på Skift for å bytte mellom appringen og utklippsringen.";
+"settings.trigger.shift_toggle_hint" = "Trykk på Skift for å bytte mellom appringen og utklippsringen. Hvis snarveien bruker Skift, trykker du på den andre Skift-tasten.";
 "settings.usage.function" = "- Bruk en F-tast alene for å holde ringen åpen. Trykk på den igjen for å lukke.";
 "settings.usage.clipboard" = "- Klikk på et utklipp for å lime det inn, eller trykk på C for å kopiere det.";
 "ring.drop_quit" = "Slipp for å avslutte";

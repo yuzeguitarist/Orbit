@@ -11,6 +11,7 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     private let exited: Bool
     private let acceptsTermination: Bool
     private(set) var terminationRequests = 0
+    private(set) var activationRequests = 0
 
     init(id: String, name: String, bundleURL: URL?, pid: pid_t, exited: Bool = false, acceptsTermination: Bool = false) {
         appID = id
@@ -30,8 +31,14 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     override var activationPolicy: NSApplication.ActivationPolicy { .regular }
     override func isEqual(_ object: Any?) -> Bool { self === (object as? TestApplication) }
     override var hash: Int { ObjectIdentifier(self).hashValue }
-    override func activate(options: NSApplication.ActivationOptions) -> Bool { false }
-    override func activate(from application: NSRunningApplication, options: NSApplication.ActivationOptions) -> Bool { false }
+    override func activate(options: NSApplication.ActivationOptions) -> Bool {
+        activationRequests += 1
+        return false
+    }
+    override func activate(from application: NSRunningApplication, options: NSApplication.ActivationOptions) -> Bool {
+        activationRequests += 1
+        return false
+    }
     override func terminate() -> Bool {
         terminationRequests += 1
         return acceptsTermination
@@ -169,6 +176,7 @@ struct AppListServiceTests {
         let app = AppInfo(exited)
         #expect(!app.activate())
         #expect(!app.terminate())
+        #expect(exited.activationRequests == 0)
         #expect(exited.terminationRequests == 0)
     }
 
@@ -180,6 +188,7 @@ struct AppListServiceTests {
         #expect(!card.matches(running))
         #expect(!card.activate())
         #expect(!card.terminate())
+        #expect(running.activationRequests == 0)
         #expect(running.terminationRequests == 0)
     }
 

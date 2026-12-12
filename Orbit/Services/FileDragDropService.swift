@@ -30,14 +30,16 @@ final class FileDragDropService {
 
     func moveToTrash(urls: [URL]) -> Bool {
         guard !urls.isEmpty, urls.allSatisfy({ isValidFile($0) }) else { return false }
-        do {
-            for url in urls {
+        var allMoved = true
+        for url in urls {
+            do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            } catch {
+                allMoved = false
+                NSLog("Orbit: failed to move a dropped item to Trash (error %ld)", (error as NSError).code)
             }
-            return true
-        } catch {
-            return false
         }
+        return allMoved
     }
 
     /// 使用 NSWorkspace 移动文件到废纸篓（备选方案）
@@ -92,9 +94,7 @@ final class FileDragDropService {
     func isValidFile(_ url: URL) -> Bool {
         guard url.isFileURL else { return false }
 
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-
-        return exists
+        // Trash the directory entry itself, including a dangling symbolic link.
+        return (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
     }
 }

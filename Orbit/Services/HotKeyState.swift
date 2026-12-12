@@ -122,9 +122,12 @@ struct HotKeyState {
         return actions
     }
 
-    mutating func shiftChanged(pressed: Bool) -> (consumed: Bool, toggle: Bool) {
+    mutating func shiftChanged(pressed: Bool, bothPressed: Bool = false,
+                               presentationIsVisible: Bool = false) -> (consumed: Bool, toggle: Bool) {
+        // With Shift held by the shortcut, the other Shift key can still switch rings.
+        if usesShiftAsTrigger, bothPressed { return (false, true) }
         if pressed {
-            if !ownsShift, isVisible, !usesShiftAsTrigger {
+            if !ownsShift, isVisible || presentationIsVisible, !usesShiftAsTrigger {
                 ownsShift = true
                 shiftTapPending = true
             }

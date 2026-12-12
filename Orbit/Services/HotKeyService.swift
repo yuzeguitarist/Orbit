@@ -138,7 +138,9 @@ final class HotKeyService: ObservableObject {
             let time = TimeInterval(event.timestamp) / 1_000_000_000
             perform(state.flagsChanged(flags, at: time, config: .current))
             if keyCode == 56 || keyCode == 60 {
-                let shift = state.shiftChanged(pressed: flags.contains(.shift))
+                let both = UInt(NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK)
+                let shift = state.shiftChanged(pressed: flags.contains(.shift), bothPressed: flags.rawValue & both == both,
+                                               presentationIsVisible: presentationVisible)
                 if shift.toggle {
                     NotificationCenter.default.post(name: NSNotification.Name("OrbitToggleMode"), object: nil)
                 }

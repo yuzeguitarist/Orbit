@@ -214,6 +214,13 @@ struct RingSelectionTests {
         #expect(model.getCardDragState(pid: 101).isDragging)
     }
 
+    @Test func trashAcceptsTheLinkItselfEvenWhenItsTargetIsMissing() throws {
+        let link = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: link.appendingPathExtension("missing"))
+        defer { try? FileManager.default.removeItem(at: link) }
+        #expect(FileDragDropService.shared.isValidFile(link))
+    }
+
     @Test func aFileDropCannotReportSuccessWhenNoFileWasMoved() throws {
         let model = ring(1)
         let path = URL.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "missing")
@@ -221,6 +228,7 @@ struct RingSelectionTests {
         model.handleFileDragEntered(urls: [path])
         model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move])
         model.airDropIndicatorState = .vortex
+        model.trashPromptShown = true
         let accepted = model.handleFileDragPerformed(urls: [path], isOverCenter: true, allowed: [.copy, .move])
         #expect(!accepted)
         #expect(model.fileDragState == .idle)
@@ -245,7 +253,7 @@ struct RingSelectionTests {
             model.handleFileDragEntered(urls: files)
             model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move])
             #expect(model.airDropIndicatorState == .airdrop)
-            let accepted = model.handleFileDragPerformed(urls: overCenter ? [] : files, isOverCenter: overCenter, allowed: [.copy, .move])
+            let accepted = model.handleFileDragPerformed(urls: overCenter ? [URL(fileURLWithPath: "/nonexistent/another-orbit-test-file")] : files, isOverCenter: overCenter, allowed: [.copy, .move])
             #expect(!accepted)
             #expect(model.fileDragState == .idle)
             #expect(model.airDropIndicatorState == .hidden)
@@ -322,6 +330,8 @@ struct RingTransitionTests {
         // A modifier may narrow the source's advertised operations before the final drop.
         model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move])
         model.airDropIndicatorState = .vortex
+        #expect(model.fileDropOperation(allowed: .move).isEmpty)
+        model.trashPromptShown = true
         #expect(model.fileDropOperation(allowed: .move) == .move)
         #expect(model.fileDropOperation(allowed: .copy).isEmpty)
         let accepted = model.handleFileDragPerformed(urls: files, isOverCenter: true, allowed: .copy)
@@ -359,6 +369,7 @@ struct RingTransitionTests {
         }
         #expect(model.fileDragState.urls == files)
         #expect(model.airDropIndicatorState == .vortex)
+        model.trashPromptShown = true
         let move = model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move, .delete])
         #expect(move == .move)
         model.handleFileDragUpdated(isOverCenter: false, allowed: [.copy, .move])

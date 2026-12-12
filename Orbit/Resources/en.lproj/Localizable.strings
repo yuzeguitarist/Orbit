@@ -71,7 +71,7 @@
 "settings.trigger.shortcut.clear" = "Clear";
 "settings.trigger.shortcut.hint" = "Use a modifier combination or an F key. Esc cancels recording.";
 "settings.trigger.shortcut.recording_hint" = "Press your shortcut now.";
-"settings.trigger.shift_toggle_hint" = "Shift switches between app and clipboard rings.";
+"settings.trigger.shift_toggle_hint" = "Shift switches between app and clipboard rings. If the shortcut uses Shift, tap the other Shift key.";
 "settings.trigger.shortcut.needs_modifier" = "Use Command, Option or Control with a key, or an F key.";
 "modifier.disabled" = "Disabled";
 
@@ -100,6 +100,7 @@
 "ring.next_page" = "Next page";
 "ring.no_apps" = "No other apps";
 "ring.drop_share" = "Drop to share";
+"clipboard.airdrop.unavailable" = "AirDrop could not start.";
 "clipboard.deck.connecting" = "Connecting to Deck…";
 "clipboard.deck.empty" = "No clipboard history";
 "clipboard.deck.unavailable" = "Open Deck and use an officially signed copy of Orbit.";

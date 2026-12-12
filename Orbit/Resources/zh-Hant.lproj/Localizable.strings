@@ -99,13 +99,14 @@
 "ring.next_page" = "下一頁";
 "ring.no_apps" = "沒有其他應用程式";
 "ring.drop_share" = "放開以分享";
+"clipboard.airdrop.unavailable" = "無法啟動 AirDrop。";
 "clipboard.deck.connecting" = "正在連接 Deck…";
 "clipboard.deck.empty" = "目前沒有剪貼簿記錄";
 "clipboard.deck.unavailable" = "請啟動 Deck，並確認使用的是官方簽署的 Orbit。";
 "clipboard.deck.authorization" = "請在 Deck 完成驗證後再試一次。";
 "clipboard.deck.invalidResponse" = "Deck 傳回了無效的回應。";
 "clipboard.deck.actionFailed" = "Deck 無法完成操作，請重新打開剪貼簿環再試一次。";
-"settings.trigger.shift_toggle_hint" = "按 Shift 在應用程式環與剪貼簿環之間切換。";
+"settings.trigger.shift_toggle_hint" = "按 Shift 在應用程式環與剪貼簿環之間切換。如果快速鍵包含 Shift，請輕按另一側的 Shift 鍵。";
 "settings.usage.function" = "- 單獨使用 F 功能鍵時，圓環會保持開啟。再按一次即可關閉。";
 "settings.usage.clipboard" = "- 點按剪貼簿卡片即可貼上，按 C 只會拷貝。";
 "ring.drop_quit" = "放開以結束";

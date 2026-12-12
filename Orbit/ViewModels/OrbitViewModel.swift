@@ -53,7 +53,10 @@ final class OrbitViewModel: ObservableObject {
     @Published private(set) var fileDragState: FileDragState = .idle
 
     /// AirDrop 指示器状态
-    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden
+    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden {
+        didSet { if airDropIndicatorState != .vortex { trashPromptShown = false } }
+    }
+    var trashPromptShown = false
 
     /// AirDrop 转旋涡的计时器
     private let dropTimer = CenterDropTimer()
@@ -530,7 +533,7 @@ final class OrbitViewModel: ObservableObject {
         switch airDropIndicatorState {
         case .airdrop: return available.intersection(.copy)
         // Orbit performs the move. Never ask the source to delete its original.
-        case .vortex: return available.intersection(.move)
+        case .vortex: return trashPromptShown ? available.intersection(.move) : []
         case .hidden, .morphingToVortex: return []
         }
     }

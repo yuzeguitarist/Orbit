@@ -319,6 +319,7 @@ struct OrbitBridgeTests {
             model.updateCardDragState(itemId: "a", state: .nearVortex(offset: .zero))
             #expect(model.loadState == .loaded)
             model.airDropIndicatorState = .vortex
+            model.deletePromptShown = true
             model.updateCardDragState(itemId: "a", state: .releasedInVortex(offset: .zero))
             try await waitUntil { model.items.count == 1 }
             #expect(model.airDropIndicatorState == .hidden)
@@ -342,6 +343,7 @@ struct OrbitBridgeTests {
             try await waitUntil { model.isFullyExpanded }
             model.updateCardDragState(itemId: "a", state: .nearVortex(offset: .zero))
             model.airDropIndicatorState = .vortex
+            model.deletePromptShown = true
             model.updateCardDragState(itemId: "a", state: .releasedInVortex(offset: .zero))
             try await waitUntil { model.getCardDissolveProgress(itemId: "a") == 1 }
             #expect(model.isDeletingDrop && model.dropProgress == 1)
@@ -378,6 +380,7 @@ struct OrbitBridgeTests {
             try await waitUntil { model.loadState == .loaded }
             model.updateCardDragState(itemId: "b", state: .nearVortex(offset: .zero))
             model.airDropIndicatorState = .vortex
+            model.deletePromptShown = true
             model.updateCardDragState(itemId: "b", state: .releasedInVortex(offset: .zero))
             try await waitUntil { DeckStub.requests.count == 2 }
             #expect(model.selectedItem?.uniqueId == "a")
@@ -403,6 +406,21 @@ struct OrbitBridgeTests {
             #expect(model.cardDissolveProgress.isEmpty)
             #expect(DeckStub.requests.count == 2)
             model.resetState()
+        }
+    }
+
+    @Test func releaseBeforeDeletePromptAppearsDoesNotDelete() async throws {
+        try await withBridge([Self.recent]) { bridge, _ in
+            let model = ClipboardRingViewModel(bridgeClient: bridge)
+            model.activatePresentation()
+            model.loadItemsForRing()
+            try await waitUntil { model.loadState == .loaded }
+            model.updateCardDragState(itemId: "a", state: .nearVortex(offset: .zero))
+            model.airDropIndicatorState = .vortex
+            model.updateCardDragState(itemId: "a", state: .releasedInVortex(offset: .zero))
+            #expect(model.getCardDragState(itemId: "a") == .idle)
+            #expect(model.airDropIndicatorState == .hidden)
+            #expect(!model.canCommitOnRelease)
         }
     }
 

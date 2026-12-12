@@ -99,13 +99,14 @@
 "ring.next_page" = "Следующая страница";
 "ring.no_apps" = "Нет других приложений";
 "ring.drop_share" = "Отпустите для отправки";
+"clipboard.airdrop.unavailable" = "Не удалось запустить AirDrop.";
 "clipboard.deck.connecting" = "Подключение к Deck…";
 "clipboard.deck.empty" = "История буфера обмена пуста";
 "clipboard.deck.unavailable" = "Откройте Deck и используйте официально подписанную версию Orbit.";
 "clipboard.deck.authorization" = "Пройдите проверку в Deck и повторите попытку.";
 "clipboard.deck.invalidResponse" = "Недопустимый ответ Deck.";
 "clipboard.deck.actionFailed" = "Сбой действия в Deck. Откройте кольцо снова и повторите попытку.";
-"settings.trigger.shift_toggle_hint" = "Shift переключает между кольцами приложений и буфера обмена.";
+"settings.trigger.shift_toggle_hint" = "Shift переключает между кольцами приложений и буфера обмена. Если сочетание включает Shift, нажмите другую клавишу Shift.";
 "settings.usage.function" = "- Одиночная клавиша F оставляет кольцо открытым. Нажмите её ещё раз для закрытия.";
 "settings.usage.clipboard" = "- Нажмите на элемент для вставки или нажмите C, чтобы только скопировать его.";
 "ring.drop_quit" = "Отпустите для выхода";

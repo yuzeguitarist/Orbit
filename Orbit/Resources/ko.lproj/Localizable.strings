@@ -99,13 +99,14 @@
 "ring.next_page" = "다음 페이지";
 "ring.no_apps" = "다른 앱 없음";
 "ring.drop_share" = "놓아서 공유";
+"clipboard.airdrop.unavailable" = "AirDrop을 시작할 수 없습니다.";
 "clipboard.deck.connecting" = "Deck에 연결 중…";
 "clipboard.deck.empty" = "클립보드 기록 없음";
 "clipboard.deck.unavailable" = "Deck을 열고 공식 서명된 Orbit을 사용하세요.";
 "clipboard.deck.authorization" = "Deck에서 인증한 후 다시 시도하세요.";
 "clipboard.deck.invalidResponse" = "Deck에서 잘못된 응답을 보냈습니다.";
 "clipboard.deck.actionFailed" = "Deck에서 작업을 완료할 수 없습니다. 클립보드 링을 다시 열고 시도하세요.";
-"settings.trigger.shift_toggle_hint" = "Shift를 눌러 앱 링과 클립보드 링 사이를 전환합니다.";
+"settings.trigger.shift_toggle_hint" = "Shift를 눌러 앱 링과 클립보드 링 사이를 전환합니다. 단축키에 Shift가 포함된 경우 반대쪽 Shift 키를 누르세요.";
 "settings.usage.function" = "- F 키만 누르면 링이 열린 상태로 유지됩니다. 다시 누르면 닫힙니다.";
 "settings.usage.clipboard" = "- 항목을 클릭하면 붙여넣고 C를 누르면 복사만 합니다.";
 "ring.drop_quit" = "놓아서 종료";

@@ -31,8 +31,7 @@ struct ClipboardRingView: View {
                     let choose: () -> Void = {
                         guard viewModel.getCardDragState(itemId: item.uniqueId) == .idle,
                               viewModel.items.indices.contains(index), viewModel.items[index].uniqueId == item.uniqueId else { return }
-                        viewModel.selectByIndex(index)
-                        guard viewModel.selectedItem?.uniqueId == item.uniqueId else { return }
+                        guard viewModel.selectByIndex(index) else { return }
                         onCommit()
                     }
 
@@ -78,6 +77,7 @@ struct ClipboardRingView: View {
                         .zIndex(viewModel.airDropIndicatorState == .airdrop ? 2000 : 1200)
                     if viewModel.airDropIndicatorState == .vortex, !viewModel.isDeletingDrop {
                         VortexPrompt(action: "ring.drop_delete")
+                            .onAppear { viewModel.deletePromptShown = true }
                             .position(center)
                             .zIndex(2000)
                     }

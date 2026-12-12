@@ -43,6 +43,7 @@ final class ClipboardRingViewModel: ObservableObject {
     private var deferredCollapse: (speed: Double, completion: () -> Void)?
     private let dropTimer = CenterDropTimer()
     private var activeDropId: String?
+    var deletePromptShown = false
 
     private let bridgeClient: OrbitBridgeClient
 
@@ -273,11 +274,13 @@ final class ClipboardRingViewModel: ObservableObject {
         selectByIndex(number - 1)
     }
 
-    func selectByIndex(_ index: Int) {
-        guard canSelectItem, items.indices.contains(index) else { return }
+    @discardableResult
+    func selectByIndex(_ index: Int) -> Bool {
+        guard canSelectItem, items.indices.contains(index) else { return false }
         requiresExplicitSelection = false
         loadState = .loaded
         selectedIndex = index
+        return true
     }
 
     func hoverByIndex(_ index: Int) {
@@ -384,6 +387,11 @@ final class ClipboardRingViewModel: ObservableObject {
         dropTimer.cancel()
         switch airDropIndicatorState {
         case .vortex:
+            guard deletePromptShown else {
+                resetDropIndicator()
+                cardDragStates[itemId] = nil
+                return
+            }
             deleteItem(itemId, offset: finalOffset)
             return
         case .airdrop:
@@ -403,9 +411,10 @@ final class ClipboardRingViewModel: ObservableObject {
         Task { [weak self, bridgeClient] in
             do {
                 let payload = try await bridgeClient.fetchItemPayload(itemId)
+                guard let self, self.loadRequestId == requestId, self.isPresentationActive else { return }
                 ClipboardShareService.shared.share(payload: payload) { [weak self] success in
                     guard !success, let self, self.loadRequestId == requestId else { return }
-                    self.loadState = .failed(OrbitBridgeError.actionFailed.localizedDescription)
+                    self.loadState = .failed(NSLocalizedString("clipboard.airdrop.unavailable", comment: ""))
                 }
             } catch {
                 guard let self, self.loadRequestId == requestId else { return }
@@ -441,6 +450,7 @@ final class ClipboardRingViewModel: ObservableObject {
 
     private func resetDropIndicator() {
         activeDropId = nil
+        deletePromptShown = false
         dropTimer.cancel()
         airDropIndicatorState = .hidden
     }
