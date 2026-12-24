@@ -131,10 +131,13 @@ async function update({ name }, { token, zone }, changes) {
   await json(`${api}/batch`, { method: "POST", headers, body: JSON.stringify(changes(result)) });
 }
 
-/** Writes the records back as they are, so a token that cannot change DNS shows tonight and not when an address fails. */
+/**
+ * Writes each record's TTL back as it is, so a token that cannot change DNS shows tonight and not when an address fails.
+ * Leaving the address out means that this can never undo a change someone makes at the same moment.
+ */
 export async function checkAccess(host, access) {
   try {
-    await update(host, access, (records) => ({ patches: records.map(({ id, content }) => ({ id, content })) }));
+    await update(host, access, (records) => ({ patches: records.map(({ id, ttl }) => ({ id, ttl })) }));
   } catch (error) {
     throw new Error(`CLOUDFLARE_DNS_TOKEN could not update ${host.name}. ${error.message}`);
   }

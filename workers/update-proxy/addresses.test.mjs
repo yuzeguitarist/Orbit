@@ -65,10 +65,10 @@ test("records are changed in place, and only this name's", () => {
   assert.deepEqual(plan(name, records, ["a", "b"]), { patches: [], posts: [], deletes: [] });
 });
 
-test("the token is checked by writing the records back unchanged", async (t) => {
+test("the token is checked by a write that leaves the addresses alone", async (t) => {
   const host = { name: "cn.test" };
   const access = { token: "secret", zone: "zone" };
-  const records = [{ id: "1", type: "A", name: host.name, content: "a" }, { id: "2", type: "A", name: host.name, content: "b" }];
+  const records = [{ id: "1", type: "A", name: host.name, content: "a", ttl: 300 }, { id: "2", type: "A", name: host.name, content: "b", ttl: 300 }];
   const sent = [];
   let refusal = null;
   t.mock.method(globalThis, "fetch", async (url, { method = "GET", headers, body } = {}) => {
@@ -79,7 +79,7 @@ test("the token is checked by writing the records back unchanged", async (t) => 
   await checkAccess(host, access);
   assert.deepEqual(sent, [
     ["GET", "/client/v4/zones/zone/dns_records", undefined],
-    ["POST", "/client/v4/zones/zone/dns_records/batch", { patches: [{ id: "1", content: "a" }, { id: "2", content: "b" }] }],
+    ["POST", "/client/v4/zones/zone/dns_records/batch", { patches: [{ id: "1", ttl: 300 }, { id: "2", ttl: 300 }] }],
   ]);
   // A token that may only read fails at the write, one that is revoked already at the read.
   for (refusal of ["GET", "POST"]) {
