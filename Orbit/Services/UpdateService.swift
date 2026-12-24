@@ -127,6 +127,7 @@ final class UpdateService: ObservableObject {
         default: break
         }
         let previous = state
+        let knownRelease = availableRelease
         state = .checking
         do {
             var request = URLRequest(url: Self.feed)
@@ -137,8 +138,8 @@ final class UpdateService: ObservableObject {
             OrbitConfig.defaults.set(Date().timeIntervalSince1970, forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
             state = release.isNewer(than: currentVersion) ? .available(release) : .upToDate
         } catch {
-            // Being offline is not worth reporting unless the user asked.
-            state = isAutomatic ? previous : .failed(error.localizedDescription, release: nil)
+            // Being offline is not worth reporting unless the user asked, and it does not take back an update already found.
+            state = isAutomatic || knownRelease != nil ? previous : .failed(error.localizedDescription, release: nil)
         }
     }
 

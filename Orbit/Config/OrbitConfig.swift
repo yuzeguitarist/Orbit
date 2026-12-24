@@ -185,7 +185,7 @@ enum CardSize: String, CaseIterable {
 
     /// 选中卡片放大后，圆环中央仍然空着的半径
     var innerRadius: CGFloat {
-        orbitRadius - cardHeight * 0.55
+        orbitRadius - cardHeight / 2 * OrbitConfig.selectedCardScale
     }
 
     /// 剪贴板卡片内容的宽度。九张卡片相互层叠后，每张露出的宽度约为半径的 0.45 倍。
@@ -423,6 +423,9 @@ struct OrbitConfig {
             defaults.set(newValue.rawValue, forKey: "orbit.cardMaterial")
         }
     }
+
+    static let selectedCardScale: CGFloat = 1.1
+    static let selectionAnimation = Animation.spring(response: 0.15, dampingFraction: 0.8)
 
     static func isDarkCard(in colorScheme: ColorScheme) -> Bool {
         switch cardMaterial {

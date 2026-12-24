@@ -132,7 +132,7 @@ struct OrbitCardView<Content: View>: View {
     }
 
     private var dragScale: CGFloat {
-        guard !reduceMotion, dragState != .idle else { return isSelected ? 1.1 : 1 }
+        guard !reduceMotion, dragState != .idle else { return isSelected ? OrbitConfig.selectedCardScale : 1 }
         let distance = distanceToCenter(with: dragState.offset)
         // Even the largest card should leave the mouth visible around its edges.
         let minimum = min(0.39, 54 / cardWidth)
@@ -170,7 +170,7 @@ struct OrbitCardView<Content: View>: View {
             captureRadius: vortexActive && dragState != .idle ? dropActivationRadius : 0,
             reduceMotion: reduceMotion
         ))
-        .animation(.spring(response: 0.15, dampingFraction: 0.8), value: isSelected)
+        .animation(OrbitConfig.selectionAnimation, value: isSelected)
         .gesture(dragGesture)
         .onDisappear { resetDragTracking() }
     }

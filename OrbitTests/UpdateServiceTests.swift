@@ -1,6 +1,26 @@
 import Foundation
 import Testing
+import os.lock
 @testable import Orbit
+
+/// Answers with the queued bodies, then behaves as if the Mac were offline.
+private final class ReleaseStub: URLProtocol, @unchecked Sendable {
+    static let bodies = OSAllocatedUnfairLock(initialState: [String]())
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let body = Self.bodies.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
 
 struct UpdateServiceTests {
     private func release(tag: String = "v1.8", asset: String = "Orbit.dmg", digest: String? = "sha256:ABC123", scheme: String = "https") throws -> OrbitRelease {
@@ -43,6 +63,31 @@ struct UpdateServiceTests {
         }
         #expect(throws: UpdateError.self) {
             try UpdateInstaller.verify(URL.temporaryDirectory.appending(path: UUID().uuidString), isNewerThan: "0.1")
+        }
+    }
+
+    @Test @MainActor func aFailedCheckKeepsTheUpdateAlreadyFound() async {
+        let key = OrbitConfig.DefaultsKey.lastUpdateCheck
+        let lastCheck = OrbitConfig.defaults.object(forKey: key)
+        defer { OrbitConfig.defaults.set(lastCheck, forKey: key) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReleaseStub.self]
+        let updates = UpdateService(session: URLSession(configuration: config))
+
+        await updates.check(isAutomatic: true)
+        #expect(updates.state == .idle)
+        await updates.check()
+        #expect(updates.state == .failed(URLError(.notConnectedToInternet).localizedDescription, release: nil))
+
+        ReleaseStub.bodies.withLock {
+            $0 = [#"{"tag_name":"v99.0","html_url":"https://example.com","assets":[{"name":"Orbit.dmg","browser_download_url":"https://example.com/Orbit.dmg","digest":"sha256:ab"}]}"#]
+        }
+        await updates.check()
+        #expect(updates.availableRelease?.version == "99.0")
+        let found = updates.state
+        for isAutomatic in [true, false] {
+            await updates.check(isAutomatic: isAutomatic)
+            #expect(updates.state == found)
         }
     }
 }

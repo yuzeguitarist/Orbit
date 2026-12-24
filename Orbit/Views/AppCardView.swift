@@ -306,6 +306,7 @@ struct AppCardView: View {
                 }
             }
             .offset(x: cardSize.iconOffsetX + contentShift, y: cardSize.iconOffsetY)
+            .animation(OrbitConfig.selectionAnimation, value: contentShift)
         }
     }
 }
@@ -327,7 +328,7 @@ struct ArcLayout {
     let cardRotation: Double
     /// Z轴层级 - 像楼梯一样，后面的在上面
     let zIndex: Double
-    /// 卡片中心到未被前一张卡片盖住部分的中心的距离，让内容落在看得见的区域
+    /// 卡片中心到未被相邻卡片盖住部分的中心的距离，让内容落在看得见的区域
     let contentShift: CGFloat
 
     init(index: Int, totalCount: Int, selectedIndex: Int, animationProgress: Double) {
@@ -371,12 +372,17 @@ struct ArcLayout {
             zIndex = Double(totalCount - index)
         }
 
-        if index == 0 || index == selectedIndex {
-            contentShift = 0
-        } else {
-            let spacing = 2 * radius * CGFloat(sin(anglePerCard / 2 * .pi / 180))
-            contentShift = max(0, OrbitConfig.cardSize.halfWidthAtCenter - spacing / 2)
+        let half = OrbitConfig.cardSize.halfWidthAtCenter
+        let enlarged = half * OrbitConfig.selectedCardScale
+        let spacing = 2 * radius * CGFloat(sin(anglePerCard / 2 * .pi / 180))
+        var visible = -half...half
+        if index != selectedIndex {
+            // 前一张卡片盖住左侧，紧随其后的选中卡片盖住右侧
+            let left = index == 0 ? -half : (index - 1 == selectedIndex ? enlarged : half) - spacing
+            let right = index + 1 == selectedIndex ? spacing - enlarged : half
+            visible = max(-half, left)...min(half, right)
         }
+        contentShift = (visible.lowerBound + visible.upperBound) / 2
     }
 
     /// 计算卡片在窗口中的实际位置

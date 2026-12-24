@@ -86,6 +86,7 @@ struct ClipboardCardView: View {
                     .offset(y: cardSize.cardHeight * 0.31)
             }
             .offset(x: contentShift)
+            .animation(OrbitConfig.selectionAnimation, value: contentShift)
         }
     }
 
