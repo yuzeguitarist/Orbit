@@ -103,14 +103,17 @@ async function resolve(name) {
   return Answer.filter(({ type }) => type === 1).map(({ data }) => data);
 }
 
-/** Asks for the host's own page at this address, with the usual certificate check. */
-function serves({ name, path, expects }, address) {
+/** Asks for the host's own page at this address, with the usual certificate check. Answers with what is wrong, if anything. */
+function problem({ name, path, expects }, address) {
   return new Promise((done) => {
     const request = https.get({ host: address, servername: name, path, headers: { Host: name }, timeout: 15_000 }, (response) => {
       let body = "";
-      response.on("data", (chunk) => (body += chunk)).on("end", () => done(response.statusCode === 200 && expects.test(body)));
+      response.on("data", (chunk) => (body += chunk)).on("end", () => {
+        const answer = [response.statusCode, response.headers["cf-mitigated"]].filter(Boolean).join(" ");
+        done(response.statusCode === 200 && expects.test(body) ? null : `answered ${answer}`);
+      });
     });
-    request.on("timeout", () => request.destroy()).on("error", () => done(false));
+    request.on("timeout", () => request.destroy(new Error("timed out"))).on("error", (error) => done(error.code ?? error.message));
   });
 }
 
@@ -173,8 +176,9 @@ async function main(args) {
       continue;
     }
     // Only addresses that answer for this name take part, so a restricted one can never be chosen.
-    const serving = new Set((await Promise.all(rows.map(async ({ address }) => (await serves(host, address)) && address))).filter(Boolean));
-    const wanted = choose(rows.filter(({ address }) => serving.has(address)), inUse[host.name]);
+    const problems = await Promise.all(rows.map(({ address }) => problem(host, address)));
+    rows.forEach(({ address }, i) => problems[i] && report(`${address} is left out: ${problems[i]}.`));
+    const wanted = choose(rows.filter((_, i) => !problems[i]), inUse[host.name]);
     if (!wanted) report(`\`${host.name}\` stays on ${inUse[host.name].join(", ")}.`);
     else if (!applying) report(`\`${host.name}\` would move from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
     else {
