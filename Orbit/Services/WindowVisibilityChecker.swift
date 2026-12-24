@@ -33,7 +33,10 @@ enum WindowVisibilityChecker {
         let windows = infoList.filter {
             $0[kCGWindowOwnerPID as String] as? Int == Int(processIdentifier) && isApplicationWindow($0)
         }
-        return (!windows.isEmpty, windows.contains { $0[kCGWindowIsOnscreen as String] as? Bool == true })
+        return (!windows.isEmpty, windows.contains {
+            // 完全透明的窗口用户看不见。
+            $0[kCGWindowIsOnscreen as String] as? Bool == true && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        })
     }
 
     static func windowOwnerProcessIdentifiers(in infoList: [[String: Any]]) -> Set<pid_t> {

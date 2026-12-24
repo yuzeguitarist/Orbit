@@ -307,12 +307,12 @@ struct AppListServiceTests {
     }
 
     private func window(_ pid: Int, layer: Int = 0, bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 600),
-                        onScreen: Bool = false) -> [String: Any] {
+                        onScreen: Bool = false, alpha: Double = 1) -> [String: Any] {
         [
             kCGWindowOwnerPID as String: pid,
             kCGWindowLayer as String: layer,
             kCGWindowBounds as String: bounds.dictionaryRepresentation,
-            kCGWindowAlpha as String: 0,
+            kCGWindowAlpha as String: alpha,
             kCGWindowIsOnscreen as String: onScreen
         ]
     }
@@ -326,14 +326,16 @@ struct AppListServiceTests {
     }
 
     @Test func windowsElsewhereExistButAreNotOnScreen() {
-        let windows = [window(1), window(2), window(2, onScreen: true), window(3, layer: 8, onScreen: true)]
+        let windows = [window(1), window(2), window(2, onScreen: true), window(3, layer: 8, onScreen: true),
+                       window(4, onScreen: true, alpha: 0)]
         #expect(WindowVisibilityChecker.windowState(of: 1, in: windows) == (true, false))
         #expect(WindowVisibilityChecker.windowState(of: 2, in: windows) == (true, true))
         #expect(WindowVisibilityChecker.windowState(of: 3, in: windows) == (false, false))
+        #expect(WindowVisibilityChecker.windowState(of: 4, in: windows) == (true, false))
     }
 
     @Test func windowFilterIncludesOffscreenWindowsButRejectsOverlaysAndEmptyBounds() {
-        let windows = [window(1), window(1), window(2, layer: 8), window(3, bounds: .zero),
+        let windows = [window(1, alpha: 0), window(1), window(2, layer: 8), window(3, bounds: .zero),
                        window(-1), window(0), window(Int.max), [kCGWindowOwnerPID as String: 4]]
         #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: windows) == [1])
     }
