@@ -17,19 +17,26 @@ Orbit asks both at once and uses the first answer, also for the download. If nei
 - `orbit-update-proxy-cn.deckclip.app` is a Worker route. Its A records are **DNS only** and point at Cloudflare addresses
   that are close to mainland China. Turning the orange cloud on replaces them with the normal ones and undoes the point.
 
-Cloudflare does not promise where an address leads, so measure again when updates get slow there:
+Cloudflare does not promise where an address leads, so the [China addresses](../../.github/workflows/china-addresses.yml)
+workflow measures the ones in use and ten others every evening from probes in China Telecom, China Unicom and China Mobile.
+It changes DNS only when an address in use fails or others are at least 20% faster, and only to addresses that answered for
+this name. If the measurement itself fails, nothing changes.
+
+It needs a repository secret, `CLOUDFLARE_DNS_TOKEN`, created from Cloudflare's "Edit zone DNS" template for `deckclip.app`
+alone. That token can change every DNS record of the domain, so use it nowhere else. Without it the workflow only reports.
 
 ```sh
-node china-latency.mjs                              # the addresses in use and some alternatives
-node china-latency.mjs 104.18.43.1 104.18.47.1      # only these
+node addresses.mjs                              # measure and print the decision, change nothing
+node addresses.mjs 104.18.43.1 104.18.47.1      # measure only these
+gh secret set CLOUDFLARE_DNS_TOKEN              # paste the token when asked
 ```
 
 Medians on 2026-12-24, for one small HTTPS request from Globalping probes in each network:
 
 | Address | China Telecom | China Unicom | China Mobile |
 | --- | --- | --- | --- |
-| `104.18.43.1` (in use) | 193 ms, Singapore | 575 ms, Los Angeles | 205 ms, Hong Kong |
-| `104.18.47.1` (in use) | 199 ms, Singapore | 561 ms, Los Angeles | 336 ms, Hong Kong |
+| `104.18.43.1` (first choice) | 193 ms, Singapore | 575 ms, Los Angeles | 205 ms, Hong Kong |
+| `104.18.47.1` (first choice) | 199 ms, Singapore | 561 ms, Los Angeles | 336 ms, Hong Kong |
 | `104.21.91.229` (normal) | 681 ms, Amsterdam | 618 ms, Los Angeles | 550 ms, Hong Kong |
 | `172.67.181.66` (normal) | 690 ms, Amsterdam | 533 ms, Los Angeles | 4810 ms, Los Angeles |
 
