@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "双指滑动或滚动滚轮，逐张切换卡片";
 "ring.open_clipboard" = "轻按 Shift 查看剪贴板";
 "update.installed" = "Orbit 已更新，退出后重新打开即可完成。";
+"update.error.version" = "下载到的 App 与发布的版本不一致，没有安装。";

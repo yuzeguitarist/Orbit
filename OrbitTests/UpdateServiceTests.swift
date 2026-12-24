@@ -56,13 +56,22 @@ struct UpdateServiceTests {
         #expect(OrbitRelease.isVersion(candidate, newerThan: current) == isNewer)
     }
 
+    @Test func aTagAndItsAppMustNameTheSameVersion() {
+        #expect(OrbitRelease.isVersion("1.8", sameAs: "1.8"))
+        #expect(OrbitRelease.isVersion("1.8.0", sameAs: "1.8"))
+        for other in ["1.7", "1.8.1", "18", "1.8-beta", ""] {
+            #expect(!OrbitRelease.isVersion("1.8", sameAs: other))
+        }
+        #expect(!OrbitRelease.isVersion("beta", sameAs: "beta"))
+    }
+
     @Test func onlyOrbitsOwnDeveloperCanReplaceIt() {
         // Validly signed, but by Apple and for another app.
         #expect(throws: UpdateError.self) {
-            try UpdateInstaller.verify(URL(filePath: "/System/Applications/Calculator.app"), isNewerThan: "0.1")
+            try UpdateInstaller.verify(URL(filePath: "/System/Applications/Calculator.app"), version: "1", isNewerThan: "0.1")
         }
         #expect(throws: UpdateError.self) {
-            try UpdateInstaller.verify(URL.temporaryDirectory.appending(path: UUID().uuidString), isNewerThan: "0.1")
+            try UpdateInstaller.verify(URL.temporaryDirectory.appending(path: UUID().uuidString), version: "1", isNewerThan: "0.1")
         }
     }
 

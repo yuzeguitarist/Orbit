@@ -75,11 +75,19 @@ struct ClipboardPreviewView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxHeight: radius * 0.44)
-                Text(item.subtitle ?? item.title)
+                Text(item.title)
                     .font(.system(size: fontSize - 0.5, weight: .medium))
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .multilineTextAlignment(.center)
+                // A renamed file still shows its real name.
+                if let name = item.subtitle, name != item.title {
+                    Text(name)
+                        .font(.system(size: fontSize - 2))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
         } else if let link = item.link {
             VStack(spacing: 4) {

@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "Rull med to fingre eller musehjulet for å bytte kort";
 "ring.open_clipboard" = "Trykk på Shift for utklippstavlen";
 "update.installed" = "Orbit er oppdatert. Avslutt og åpne på nytt for å fullføre.";
+"update.error.version" = "Den nedlastede appen stemmer ikke med den annonserte versjonen og ble ikke installert.";

@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "Mit zwei Fingern oder dem Mausrad scrollen, um die Karte zu wechseln";
 "ring.open_clipboard" = "Für die Zwischenablage Shift antippen";
 "update.installed" = "Orbit wurde aktualisiert. Zum Abschließen beenden und erneut öffnen.";
+"update.error.version" = "Die geladene App entspricht nicht der angekündigten Version und wurde nicht installiert.";

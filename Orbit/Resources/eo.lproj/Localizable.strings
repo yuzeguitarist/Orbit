@@ -44,7 +44,7 @@
 "cardSize.extraLarge" = "Tre granda";
 
 "settings.card_material" = "Materialo de kartoj";
-"settings.clipboard_liquid_glass" = "Liquid Glass por la tondeja ringo";
+"settings.clipboard_liquid_glass" = "Liquid Glass por la tonduja ringo";
 "settings.ring_centered" = "Ĉiam montri ringon ĉe la centro de la ekrano";
 "settings.ring_icons_upright" = "Tenu ikonojn kaj tekston rektaj";
 "settings.ring_animation_speed" = "Rapido de la ringa animacio";
@@ -116,7 +116,7 @@
 "clipboard.deck.changed" = "La tondujo ŝanĝiĝis. Nenio estis algluita.";
 "clipboard.deck.incompatibleVersion" = "Ĝisdatigu Deck por uzi la tondujan ringon.";
 "settings.hover_feedback_hint" = "Senteblas dum ŝanĝo de kartoj aŭ treno al la centro. Bezonas tuŝplaton kun Force Touch.";
-"clipboard.deck.notInstalled" = "La tondeja ringo uzas Deck por konservi la historion.";
+"clipboard.deck.notInstalled" = "La tonduja ringo uzas Deck por konservi la historion.";
 "clipboard.deck.notRunning" = "Deck ne funkcias.";
 "deck.action.get" = "Akiri Deck";
 "deck.action.open" = "Malfermi Deck";
@@ -137,5 +137,6 @@
 "update.error.untrusted" = "La subskribo de la ĝisdatigo ne estis konfirmita. Ĝi ne estis instalita.";
 "update.error.location" = "Orbit ne povas esti anstataŭigita en ĉi tiu loko. Ĝisdatigu ĝin de la elŝuta paĝo.";
 "settings.usage.scroll" = "Rulumu per du fingroj aŭ la musrado por ŝanĝi karton";
-"ring.open_clipboard" = "Premu Shift por la tondejo";
+"ring.open_clipboard" = "Premu Shift por la tondujo";
 "update.installed" = "Orbit estas ĝisdatigita. Fermu kaj remalfermu ĝin por fini.";
+"update.error.version" = "La elŝutita aplikaĵo ne kongruas kun la anoncita versio kaj ne estis instalita.";

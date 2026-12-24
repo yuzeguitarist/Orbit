@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "Faites défiler avec deux doigts ou la molette pour changer de carte";
 "ring.open_clipboard" = "Touchez Maj pour le presse-papiers";
 "update.installed" = "Orbit a été mis à jour. Quittez l’app et rouvrez-la pour terminer.";
+"update.error.version" = "L’app téléchargée ne correspond pas à la version annoncée. Elle n’a pas été installée.";

@@ -150,6 +150,7 @@ final class OrbitViewModel: ObservableObject {
         self.animationSequenceId = animationSequenceId
         isExpanding = true
         isFullyExpanded = false
+        openingHover.reset()
         let count = visibleCount
         let speed = OrbitConfig.ringAnimationSpeed
         let clampedSpeed = max(speed, 0.1)

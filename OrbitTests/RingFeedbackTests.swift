@@ -88,6 +88,20 @@ struct RingFeedbackTests {
         }
     }
 
+    @Test func eachOpeningCountsPointerTravelAfresh() {
+        let model = ring(3)
+        var pointer = CGPoint.zero
+        model.openingHover.pointer = { pointer }
+        model.resetPresentationState()
+        // For example, while the clipboard ring was open.
+        pointer.x = 300
+        model.startExpandAnimation()
+        model.hover(1, isInside: true)
+        model.resolveOpeningHover()
+        #expect(model.selectedIndex == -1)
+        model.resetPresentationState()
+    }
+
     @Test func aKeyboardSelectionOutranksAnEarlierPointerMove() {
         let model = ring(3)
         var pointer = CGPoint.zero

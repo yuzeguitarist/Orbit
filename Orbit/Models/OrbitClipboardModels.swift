@@ -5,6 +5,7 @@
 //  Created by Yuze Pan on 1/10/26.
 //
 
+import AppKit
 import Foundation
 import ImageIO
 import SwiftUI
@@ -134,7 +135,6 @@ extension OrbitClipboardSummary {
     }
 
     private nonisolated static func makeThumbnail(from data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         // Enough for the preview inside the largest ring on a Retina display.
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -142,7 +142,12 @@ extension OrbitClipboardSummary {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: 480,
         ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            return thumbnail
+        }
+        // AppKit reads a few formats that Image I/O does not.
+        return NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 }
 

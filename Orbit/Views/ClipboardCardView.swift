@@ -110,7 +110,7 @@ struct ClipboardCardView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(height: iconHeight)
-                caption(item.subtitle ?? item.title, lines: 2)
+                caption(item.title, lines: 2)
                     .truncationMode(.middle)
             }
         } else if let link = item.link {

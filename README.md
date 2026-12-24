@@ -26,7 +26,7 @@
 
 Orbit is a native, menu bar companion that surfaces your running apps around the cursor,
 so you can jump, manage, and share without leaving your flow. Your apps, files and clipboard stay on-device.
-The only request Orbit makes on its own is a daily update check with GitHub, which you can turn off in Settings.
+The only request Orbit makes on its own asks GitHub for updates about once a day, or hourly while a check fails. You can turn it off in Settings.
 
 ## Features
 - Radial app switcher that appears at your cursor and focuses apps instantly.
@@ -34,7 +34,7 @@ The only request Orbit makes on its own is a daily update check with GitHub, whi
 - Keyboard navigation: Tab/arrows, 1-9, and first-letter cycling for quick targeting.
 - Drag an app into the vortex and release to request a normal quit.
 - Drop files on AirDrop to share them, or hold until the trash prompt appears.
-- Clipboard ring with a full preview of the selected item, powered by [Deck](https://deckclip.app).
+- Clipboard ring with a preview of the selected item, powered by [Deck](https://deckclip.app).
 - Trackpad haptics while you move between cards and drag them to the center.
 - Customizable card size/material, launch-at-login, and menu bar controls.
 - Built-in updates that install only builds signed by the same developer.
@@ -134,7 +134,7 @@ Questions or licensing inquiries → orbit@deckclip.app
 ## 中文说明
 Orbit 是一款原生的菜单栏效率工具：长按修饰键即可在鼠标附近展开应用环，
 快速切换、管理应用，并支持文件拖拽分享/删除。应用、文件和剪贴板数据只在本地处理，
-Orbit 唯一会主动发起的联网是每天向 GitHub 检查一次更新，可以在设置中关闭。
+Orbit 唯一会主动发起的联网是向 GitHub 检查更新，大约每天一次，失败时每小时重试，可以在设置中关闭。
 
 ### 功能特点
 - 环形应用切换器：在鼠标附近展示正在运行的应用，一键切换。
@@ -142,7 +142,7 @@ Orbit 唯一会主动发起的联网是每天向 GitHub 检查一次更新，可
 - 支持键盘导航：Tab/方向键、数字 1-9、首字母循环定位。
 - 把应用拖入中心旋涡，松手后请求正常退出。
 - 拖入文件可通过 AirDrop 共享，继续停留会显示“移到废纸篓”。
-- 剪贴板环：中央完整预览选中的条目，由 [Deck](https://deckclip.app) 提供历史记录。
+- 剪贴板环：中央预览选中的条目，由 [Deck](https://deckclip.app) 提供历史记录。
 - 切换卡片、把卡片拖到中心时，触控板会轻震反馈。
 - 可调卡片尺寸/材质，支持开机自启动与菜单栏控制。
 - 内置更新，只安装由同一开发者签名的版本。

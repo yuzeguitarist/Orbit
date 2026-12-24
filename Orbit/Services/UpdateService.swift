@@ -38,14 +38,21 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
     }
 
     static func isVersion(_ version: String, newerThan current: String) -> Bool {
-        func numbers(_ text: String) -> [Int]? {
-            let parts = text.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-            return parts.contains(nil) ? nil : parts.compactMap { $0 }
-        }
-        guard var new = numbers(version), var old = numbers(current) else { return false }
-        while new.count < old.count { new.append(0) }
-        while old.count < new.count { old.append(0) }
+        guard let new = numbers(version), let old = numbers(current) else { return false }
         return old.lexicographicallyPrecedes(new)
+    }
+
+    /// 1.8 and 1.8.0 are the same version.
+    static func isVersion(_ version: String, sameAs other: String) -> Bool {
+        guard let numbers = numbers(version) else { return false }
+        return numbers == self.numbers(other)
+    }
+
+    /// Trailing zeros are dropped, so a shorter list always sorts before its extension.
+    private static func numbers(_ text: String) -> [Int]? {
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard !parts.contains(nil) else { return nil }
+        return Array(parts.compactMap { $0 }.reversed().drop { $0 == 0 }.reversed())
     }
 }
 
@@ -53,12 +60,14 @@ nonisolated enum UpdateError: LocalizedError {
     case invalidRelease
     case damagedDownload
     case untrustedApp
+    case wrongVersion
     case notReplaceable
 
     var errorDescription: String? {
         switch self {
         case .invalidRelease, .damagedDownload: NSLocalizedString("update.error.download", comment: "")
         case .untrustedApp: NSLocalizedString("update.error.untrusted", comment: "")
+        case .wrongVersion: NSLocalizedString("update.error.version", comment: "")
         case .notReplaceable: NSLocalizedString("update.error.location", comment: "")
         }
     }
@@ -177,11 +186,12 @@ final class UpdateService: ObservableObject {
 }
 
 nonisolated enum UpdateInstaller {
-    /// The Developer ID that signs every official build. A download must satisfy it before it can replace Orbit.
-    static let requirement = """
-    anchor apple generic and identifier "com.yuzeguitar.Orbit" and certificate leaf[subject.OU] = "9A3Z3BZGG8" \
+    /// The Developer ID that signs every official disk image and build.
+    static let developerRequirement = """
+    anchor apple generic and certificate leaf[subject.OU] = "9A3Z3BZGG8" \
     and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists
     """
+    static let appRequirement = "identifier \"com.yuzeguitar.Orbit\" and " + developerRequirement
 
     @concurrent
     static func install(_ release: OrbitRelease, over app: URL, currentVersion: String, session: URLSession) async throws {
@@ -198,6 +208,8 @@ nonisolated enum UpdateInstaller {
         try files.moveItem(at: download, to: image)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               try sha256(of: image) == release.sha256 else { throw UpdateError.damagedDownload }
+        // Mounting hands the file to the system, so only the developer's own images get that far.
+        guard isSigned(image, satisfying: developerRequirement) else { throw UpdateError.untrustedApp }
 
         let mount = staging.appending(path: "mount", directoryHint: .isDirectory)
         try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path])
@@ -206,22 +218,28 @@ nonisolated enum UpdateInstaller {
         try run("/usr/bin/hdiutil", ["detach", mount.path, "-force"])
         try copy.get()
 
-        try verify(staged, isNewerThan: currentVersion)
+        try verify(staged, version: release.version, isNewerThan: currentVersion)
         _ = try files.replaceItemAt(app, withItemAt: staged)
     }
 
     /// Checks the staged copy itself, so nothing can be swapped in between this check and the replacement.
-    static func verify(_ app: URL, isNewerThan currentVersion: String) throws {
+    static func verify(_ app: URL, version: String, isNewerThan currentVersion: String) throws {
+        guard isSigned(app, satisfying: appRequirement) else { throw UpdateError.untrustedApp }
+        // An older signed build would bring back bugs that have been fixed since,
+        // and one that does not match its release would be offered again after every update.
+        guard let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist")),
+              let actual = info["CFBundleShortVersionString"] as? String,
+              OrbitRelease.isVersion(actual, sameAs: version),
+              OrbitRelease.isVersion(actual, newerThan: currentVersion) else { throw UpdateError.wrongVersion }
+    }
+
+    private static func isSigned(_ file: URL, satisfying text: String) -> Bool {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(Self.requirement as CFString, [], &requirement) == errSecSuccess, let requirement,
-              SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess,
-              // An older signed build would bring back bugs that have been fixed since.
-              let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist")),
-              let version = info["CFBundleShortVersionString"] as? String,
-              OrbitRelease.isVersion(version, newerThan: currentVersion) else { throw UpdateError.untrustedApp }
+        guard SecStaticCodeCreateWithPath(file as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
     }
 
     /// The helper outlives Orbit and opens the new version once this process has exited.

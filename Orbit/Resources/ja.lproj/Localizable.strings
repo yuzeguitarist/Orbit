@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "2 本指のスクロールまたはマウスホイールでカードを切り替え";
 "ring.open_clipboard" = "Shift を押すとクリップボードを表示";
 "update.installed" = "Orbit をアップデートしました。終了して開き直すと完了します。";
+"update.error.version" = "ダウンロードしたアプリが公開されたバージョンと一致しないため、インストールしませんでした。";

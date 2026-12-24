@@ -139,3 +139,4 @@
 "settings.usage.scroll" = "Scroll with two fingers or the mouse wheel to move between cards";
 "ring.open_clipboard" = "Tap Shift for the clipboard";
 "update.installed" = "Orbit was updated. Quit and open it again to finish.";
+"update.error.version" = "The downloaded app doesn’t match the announced version and was not installed.";

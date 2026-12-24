@@ -174,7 +174,6 @@ final class ClipboardRingViewModel: ObservableObject {
 
     func activatePresentation() {
         isPresentationActive = true
-        openingHover.reset()
         if pendingStartAnimation {
             pendingStartAnimation = false
             startExpandAnimation()
@@ -192,6 +191,7 @@ final class ClipboardRingViewModel: ObservableObject {
         self.animationSequenceId = animationSequenceId
         isExpanding = true
         isFullyExpanded = false
+        openingHover.reset()
         let count = visibleCount
         let speed = OrbitConfig.ringAnimationSpeed
         let clampedSpeed = max(speed, 0.1)
