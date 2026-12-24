@@ -114,11 +114,21 @@ function serves({ name, path, expects }, address) {
   });
 }
 
-async function apply(host, wanted, { token, zone }) {
+/** Sends the changes that `changes` makes of the name's current records. */
+async function update({ name }, { token, zone }, changes) {
   const api = `https://api.cloudflare.com/client/v4/zones/${zone}/dns_records`;
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  const { result } = await json(`${api}?type=A&name=${host.name}`, { headers });
-  await json(`${api}/batch`, { method: "POST", headers, body: JSON.stringify(plan(host.name, result, wanted)) });
+  const { result } = await json(`${api}?type=A&name=${name}`, { headers });
+  await json(`${api}/batch`, { method: "POST", headers, body: JSON.stringify(changes(result)) });
+}
+
+/** Writes the records back as they are, so a token that cannot change DNS shows tonight and not when an address fails. */
+export async function checkAccess(host, access) {
+  try {
+    await update(host, access, (records) => ({ patches: records.map(({ id, content }) => ({ id, content })) }));
+  } catch (error) {
+    throw new Error(`CLOUDFLARE_DNS_TOKEN could not update ${host.name}. ${error.message}`);
+  }
 }
 
 function table(rows, current) {
@@ -140,6 +150,7 @@ async function main(args) {
   const { CLOUDFLARE_DNS_TOKEN: token, CLOUDFLARE_ZONE_ID: zone } = process.env;
   const applying = args.includes("--apply");
   if (applying && (!token || !zone)) throw new Error("--apply needs CLOUDFLARE_DNS_TOKEN and CLOUDFLARE_ZONE_ID");
+  if (applying) for (const host of hosts) await checkAccess(host, { token, zone });
 
   const inUse = Object.fromEntries(await Promise.all(hosts.map(async ({ name }) => [name, await resolve(name)])));
   const current = [...new Set(Object.values(inUse).flat())];
@@ -167,7 +178,7 @@ async function main(args) {
     if (!wanted) report(`\`${host.name}\` stays on ${inUse[host.name].join(", ")}.`);
     else if (!applying) report(`\`${host.name}\` would move from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
     else {
-      await apply(host, wanted, { token, zone });
+      await update(host, { token, zone }, (records) => plan(host.name, records, wanted));
       report(`\`${host.name}\` moved from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
     }
   }

@@ -24,6 +24,7 @@ this name. If the measurement itself fails, nothing changes.
 
 It needs a repository secret, `CLOUDFLARE_DNS_TOKEN`, created from Cloudflare's "Edit zone DNS" template for `deckclip.app`
 alone. That token can change every DNS record of the domain, so use it nowhere else. Without it the workflow only reports.
+Every run first writes the current records back unchanged, and fails if the token no longer can.
 
 ```sh
 node addresses.mjs                              # measure and print the decision, change nothing

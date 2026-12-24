@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { candidates, choose, plan, summarize } from "./addresses.mjs";
+import { candidates, checkAccess, choose, plan, summarize } from "./addresses.mjs";
 
 const answer = (asn, total, colo = "HKG", statusCode = 200) => ({ probe: { asn }, result: { statusCode, timings: { total }, rawBody: `h=x\ncolo=${colo}\n` } });
 const everywhere = (telecom, unicom, mobile) => [
@@ -54,4 +54,25 @@ test("records are changed in place, and only this name's", () => {
   });
   assert.deepEqual(plan(name, records, ["a"]), { patches: [], posts: [], deletes: [{ id: "2" }] });
   assert.deepEqual(plan(name, records, ["a", "b"]), { patches: [], posts: [], deletes: [] });
+});
+
+test("the token is checked by writing the records back unchanged", async (t) => {
+  const host = { name: "cn.test" };
+  const access = { token: "secret", zone: "zone" };
+  const records = [{ id: "1", type: "A", name: host.name, content: "a" }, { id: "2", type: "A", name: host.name, content: "b" }];
+  const sent = [];
+  let refusal = null;
+  t.mock.method(globalThis, "fetch", async (url, { method = "GET", body } = {}) => {
+    sent.push([method, new URL(url).pathname, body && JSON.parse(body)]);
+    return refusal === method ? new Response("Authentication error", { status: 403 }) : Response.json({ result: records });
+  });
+  await checkAccess(host, access);
+  assert.deepEqual(sent, [
+    ["GET", "/client/v4/zones/zone/dns_records", undefined],
+    ["POST", "/client/v4/zones/zone/dns_records/batch", { patches: [{ id: "1", content: "a" }, { id: "2", content: "b" }] }],
+  ]);
+  // A token that may only read fails at the write, one that is revoked already at the read.
+  for (refusal of ["GET", "POST"]) {
+    await assert.rejects(checkAccess(host, access), (error) => /could not update cn\.test.*403/.test(error.message) && !error.message.includes("secret"));
+  }
 });
