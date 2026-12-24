@@ -77,7 +77,7 @@ struct AppInfo: Hashable {
         let installed = application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
         guard let url = [bundleURL, installed].compactMap(\.self).first(where: Self.isApplication),
               // 这个包还有其他实例在运行时，请求可能送到另一个实例。
-              !NSWorkspace.shared.runningApplications.contains(where: { $0 != application && $0.bundleURL == url })
+              !NSWorkspace.shared.runningApplications.contains(where: { $0 != application && [bundleURL, url].contains($0.bundleURL) })
         else { return nil }
         return url
     }
