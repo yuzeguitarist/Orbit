@@ -58,7 +58,7 @@ struct AppInfo: Hashable {
     func activate() -> Bool {
         guard isCurrentInstance else { return false }
         // 激活是异步的，窗口状态必须在请求之前读取。
-        let needsReopen = needsReopen
+        let isInView = WindowVisibilityChecker.hasVisibleWindow(processIdentifier) ?? true
         if application.isHidden { application.unhide() }
         let activated: Bool
         if NSApp?.isActive == true {
@@ -67,24 +67,19 @@ struct AppInfo: Hashable {
         } else {
             activated = application.activate(options: [.activateAllWindows])
         }
-        guard needsReopen || !activated, let url = reopenURL else { return activated }
+        guard !isInView || !activated, let url = reopenURL else { return activated }
         Self.reopen(url)
         return true
     }
 
-    private var needsReopen: Bool {
-        guard let windows = WindowVisibilityChecker.windowState(of: processIdentifier) else { return false }
-        // 隐藏的应用取消隐藏后，原有窗口会自行显示。
-        return application.isHidden ? !windows.exists : !windows.isOnScreen
-    }
-
     private var reopenURL: URL? {
-        // 同一个包运行多个实例时，系统可能打开另一个实例。
-        guard let bundleURL,
-              NSWorkspace.shared.runningApplications.filter({ $0.bundleURL == bundleURL }).count <= 1 else { return nil }
         // Steam 等应用运行在没有 .app 扩展名的包里，直接打开只会在访达中显示文件夹。
         let installed = application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
-        return [bundleURL, installed].compactMap(\.self).first(where: Self.isApplication)
+        guard let url = [bundleURL, installed].compactMap(\.self).first(where: Self.isApplication),
+              // 这个包还有其他实例在运行时，请求可能送到另一个实例。
+              !NSWorkspace.shared.runningApplications.contains(where: { $0 != application && $0.bundleURL == url })
+        else { return nil }
+        return url
     }
 
     private static func isApplication(_ url: URL) -> Bool {

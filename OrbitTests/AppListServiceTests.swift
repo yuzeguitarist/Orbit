@@ -10,16 +10,19 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     var pid: pid_t
     private let exited: Bool
     private let acceptsTermination: Bool
+    private let acceptsActivation: Bool
     private(set) var terminationRequests = 0
     private(set) var activationRequests = 0
 
-    init(id: String, name: String, bundleURL: URL?, pid: pid_t, exited: Bool = false, acceptsTermination: Bool = false) {
+    init(id: String, name: String, bundleURL: URL?, pid: pid_t, exited: Bool = false, acceptsTermination: Bool = false,
+         acceptsActivation: Bool = false) {
         appID = id
         displayName = name
         url = bundleURL
         self.pid = pid
         self.exited = exited
         self.acceptsTermination = acceptsTermination
+        self.acceptsActivation = acceptsActivation
         super.init()
     }
 
@@ -33,11 +36,11 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     override var hash: Int { ObjectIdentifier(self).hashValue }
     override func activate(options: NSApplication.ActivationOptions) -> Bool {
         activationRequests += 1
-        return false
+        return acceptsActivation
     }
     override func activate(from application: NSRunningApplication, options: NSApplication.ActivationOptions) -> Bool {
         activationRequests += 1
-        return false
+        return acceptsActivation
     }
     override func terminate() -> Bool {
         terminationRequests += 1
@@ -197,7 +200,8 @@ struct AppListServiceTests {
         AppInfo.reopen = { reopened.append($0) }
 
         let app = try bundle("Editor.app")
-        let running = TestApplication(id: "orbit.tests.editor", name: "Editor", bundleURL: app, pid: .max)
+        // Activation succeeds, so only the missing window can cause the reopen request.
+        let running = TestApplication(id: "orbit.tests.editor", name: "Editor", bundleURL: app, pid: .max, acceptsActivation: true)
         #expect(AppInfo(running).activate())
         #expect(running.activationRequests == 1)
         #expect(reopened == [app])
@@ -322,16 +326,16 @@ struct AppListServiceTests {
         let strips = [CGRect(x: 0, y: 0, width: 1512, height: 33), CGRect(x: 1512, y: 0, width: 1920, height: 30)]
             .map { window(1, bounds: $0, onScreen: true) }
         #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: strips).isEmpty)
-        #expect(WindowVisibilityChecker.windowState(of: 1, in: strips) == (false, false))
+        #expect(!WindowVisibilityChecker.hasVisibleWindow(1, in: strips))
+        let smallWindow = [window(1, bounds: CGRect(x: 40, y: 40, width: 300, height: 40), onScreen: true)]
+        #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: smallWindow) == [1])
+        #expect(WindowVisibilityChecker.hasVisibleWindow(1, in: smallWindow))
     }
 
-    @Test func windowsElsewhereExistButAreNotOnScreen() {
+    @Test func onlyWindowsTheUserCanSeeCountAsVisible() {
         let windows = [window(1), window(2), window(2, onScreen: true), window(3, layer: 8, onScreen: true),
                        window(4, onScreen: true, alpha: 0)]
-        #expect(WindowVisibilityChecker.windowState(of: 1, in: windows) == (true, false))
-        #expect(WindowVisibilityChecker.windowState(of: 2, in: windows) == (true, true))
-        #expect(WindowVisibilityChecker.windowState(of: 3, in: windows) == (false, false))
-        #expect(WindowVisibilityChecker.windowState(of: 4, in: windows) == (true, false))
+        #expect((1...5).filter { WindowVisibilityChecker.hasVisibleWindow(pid_t($0), in: windows) } == [2])
     }
 
     @Test func windowFilterIncludesOffscreenWindowsButRejectsOverlaysAndEmptyBounds() {
