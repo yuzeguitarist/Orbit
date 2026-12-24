@@ -7,9 +7,12 @@ import os.lock
 private final class ReleaseStub: URLProtocol, @unchecked Sendable {
     static let bodies = OSAllocatedUnfairLock(initialState: [String]())
 
+    static let hosts = OSAllocatedUnfairLock(initialState: [String]())
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        Self.hosts.withLock { [host = request.url?.host() ?? ""] in $0.append(host) }
         guard let body = Self.bodies.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) else {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
@@ -35,7 +38,10 @@ struct UpdateServiceTests {
     @Test func readsTheReleaseThatGitHubPublishes() throws {
         let release = try release()
         #expect(release.version == "1.8")
-        #expect(release.downloadURL.absoluteString == "https://example.com/Orbit.dmg")
+        // The address from the feed comes first, and GitHub itself is the fallback.
+        #expect(release.downloadURLs.map(\.absoluteString) == [
+            "https://example.com/Orbit.dmg", "https://github.com/yuzeguitarist/Orbit/releases/download/v1.8/Orbit.dmg",
+        ])
         #expect(release.sha256 == "abc123")
     }
 
@@ -85,14 +91,21 @@ struct UpdateServiceTests {
 
         await updates.check(isAutomatic: true)
         #expect(updates.state == .idle)
+        // GitHub is asked only when neither proxy has a usable answer.
+        let hosts = ReleaseStub.hosts.withLock { $0 }
+        #expect(Set(hosts.dropLast()) == ["orbit-update-proxy.deckclip.app", "orbit-update-proxy-cn.deckclip.app"])
+        #expect(hosts.count == 3 && hosts.last == "api.github.com")
         await updates.check()
         #expect(updates.state == .failed(URLError(.notConnectedToInternet).localizedDescription, release: nil))
 
         ReleaseStub.bodies.withLock {
             $0 = [#"{"tag_name":"v99.0","html_url":"https://example.com","assets":[{"name":"Orbit.dmg","browser_download_url":"https://example.com/Orbit.dmg","digest":"sha256:ab"}]}"#]
         }
+        ReleaseStub.hosts.withLock { $0 = [] }
         await updates.check()
         #expect(updates.availableRelease?.version == "99.0")
+        // One usable answer is enough, even while the other route is down.
+        #expect(!ReleaseStub.hosts.withLock { $0 }.contains("api.github.com"))
         #expect(!updates.isCheckDue)
         // A relaunch forgets the release, so it has to look again without waiting a day.
         #expect(UpdateService(session: .shared).isCheckDue)

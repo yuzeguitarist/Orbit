@@ -1,0 +1,29 @@
+name = "orbit-update-proxy"
+main = "index.js"
+compatibility_date = "2026-12-24"
+workers_dev = false
+preview_urls = false
+
+[[kv_namespaces]]
+binding = "RELEASES"
+id = "e946a18ccc7e41bf837f542ce1eb3b3d"
+
+# GITHUB_TOKEN is an optional secret: wrangler secret put GITHUB_TOKEN
+# A fine-grained token with read access to public repositories is enough.
+
+[[routes]]
+pattern = "orbit-update-proxy.deckclip.app"
+custom_domain = true
+
+# The same Worker behind addresses chosen for mainland China. See README.md.
+[[routes]]
+pattern = "orbit-update-proxy-cn.deckclip.app/*"
+zone_name = "deckclip.app"
+
+# Errors are logged. Requests are not, because they would record who uses Orbit.
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[observability.traces]
+enabled = false

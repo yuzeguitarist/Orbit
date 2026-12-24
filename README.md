@@ -26,7 +26,8 @@
 
 Orbit is a native, menu bar companion that surfaces your running apps around the cursor,
 so you can jump, manage, and share without leaving your flow. Your apps, files and clipboard stay on-device.
-The only request Orbit makes on its own asks GitHub for updates about once a day, or hourly while a check fails. You can turn it off in Settings.
+The only request Orbit makes on its own looks for updates about once a day, or hourly while a check fails. It asks
+`orbit-update-proxy.deckclip.app` and `orbit-update-proxy-cn.deckclip.app`, which repeat what GitHub publishes, and GitHub itself if both fail. You can turn it off in Settings.
 
 ## Features
 - Radial app switcher that appears at your cursor and focuses apps instantly.
@@ -134,7 +135,8 @@ Questions or licensing inquiries → orbit@deckclip.app
 ## 中文说明
 Orbit 是一款原生的菜单栏效率工具：长按修饰键即可在鼠标附近展开应用环，
 快速切换、管理应用，并支持文件拖拽分享/删除。应用、文件和剪贴板数据只在本地处理，
-Orbit 唯一会主动发起的联网是向 GitHub 检查更新，大约每天一次，失败时每小时重试，可以在设置中关闭。
+Orbit 唯一会主动发起的联网是检查更新，大约每天一次，失败时每小时重试，可以在设置中关闭。
+检查时先访问转发 GitHub 发布信息的 `orbit-update-proxy.deckclip.app` 和 `orbit-update-proxy-cn.deckclip.app`，都不通时再直连 GitHub。
 
 ### 功能特点
 - 环形应用切换器：在鼠标附近展示正在运行的应用，一键切换。

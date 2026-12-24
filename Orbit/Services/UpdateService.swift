@@ -7,7 +7,8 @@ import Security
 nonisolated struct OrbitRelease: Equatable, Sendable {
     let version: String
     let pageURL: URL
-    let downloadURL: URL
+    /// Where to download from, in order of preference.
+    let downloadURLs: [URL]
     let sha256: String
 
     private struct Response: Decodable {
@@ -29,7 +30,9 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
               let digest = asset.digest, digest.hasPrefix("sha256:") else { throw UpdateError.invalidRelease }
         version = response.tag_name.hasPrefix("v") ? String(response.tag_name.dropFirst()) : response.tag_name
         pageURL = response.html_url
-        downloadURL = asset.browser_download_url
+        let original = URL(string: "https://github.com/yuzeguitarist/Orbit/releases/download")!
+            .appending(components: response.tag_name, "Orbit.dmg")
+        downloadURLs = asset.browser_download_url == original ? [original] : [asset.browser_download_url, original]
         sha256 = String(digest.dropFirst("sha256:".count)).lowercased()
     }
 
@@ -73,7 +76,7 @@ nonisolated enum UpdateError: LocalizedError {
     }
 }
 
-/// Finds new versions on GitHub Releases and, when asked, replaces the running app with one signed by the same developer.
+/// Finds new versions published on GitHub Releases and, when asked, replaces the running app with one signed by the same developer.
 final class UpdateService: ObservableObject {
     static let shared = UpdateService()
 
@@ -100,7 +103,13 @@ final class UpdateService: ObservableObject {
 
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     private static let checkInterval: TimeInterval = 24 * 60 * 60
-    private static let feed = URL(string: "https://api.github.com/repos/yuzeguitarist/Orbit/releases/latest")!
+    /// Two routes to the proxy in workers/update-proxy, which repeats GitHub's answer where GitHub is slow or blocked.
+    /// The second one uses Cloudflare addresses that are fast from mainland China.
+    private static let proxies = [
+        URL(string: "https://orbit-update-proxy.deckclip.app/latest")!,
+        URL(string: "https://orbit-update-proxy-cn.deckclip.app/latest")!,
+    ]
+    private static let gitHub = URL(string: "https://api.github.com/repos/yuzeguitarist/Orbit/releases/latest")!
     private let session: URLSession
     private var timer: Timer?
     private var lastCheck = OrbitConfig.defaults.double(forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
@@ -150,11 +159,7 @@ final class UpdateService: ObservableObject {
         let previous = state
         state = .checking
         do {
-            var request = URLRequest(url: Self.feed)
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await session.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let release = try OrbitRelease(gitHubResponse: data)
+            let release = try await latestRelease()
             let isNewer = release.isNewer(than: currentVersion)
             lastCheck = Date().timeIntervalSince1970
             // The found release lives only in memory, so the next launch has to look it up again.
@@ -164,6 +169,32 @@ final class UpdateService: ObservableObject {
             // Being offline is not worth reporting unless the user asked, and it does not take back an update already found.
             state = isAutomatic || previous.release != nil ? previous : .failed(error.localizedDescription, release: nil)
         }
+    }
+
+    /// Asks both proxies at once. The first usable answer also decides which route the download takes.
+    private func latestRelease() async throws -> OrbitRelease {
+        let session = session
+        let fastest = await withTaskGroup(of: OrbitRelease?.self) { group -> OrbitRelease? in
+            for proxy in Self.proxies {
+                group.addTask { try? await Self.release(from: proxy, session: session) }
+            }
+            for await release in group {
+                guard let release else { continue }
+                group.cancelAll()
+                return release
+            }
+            return nil
+        }
+        if let fastest { return fastest }
+        return try await Self.release(from: Self.gitHub, session: session)
+    }
+
+    private nonisolated static func release(from feed: URL, session: URLSession) async throws -> OrbitRelease {
+        var request = URLRequest(url: feed, timeoutInterval: 10)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try OrbitRelease(gitHubResponse: data)
     }
 
     func install() async {
@@ -200,14 +231,11 @@ nonisolated enum UpdateInstaller {
         guard !app.path.contains("/AppTranslocation/"), files.isWritableFile(atPath: app.path),
               files.isWritableFile(atPath: app.deletingLastPathComponent().path) else { throw UpdateError.notReplaceable }
 
-        let (download, response) = try await session.download(from: release.downloadURL)
         // Staging on the app's own volume lets the final replacement be a rename.
         let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         defer { try? files.removeItem(at: staging) }
         let image = staging.appending(path: "Orbit.dmg")
-        try files.moveItem(at: download, to: image)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              try sha256(of: image) == release.sha256 else { throw UpdateError.damagedDownload }
+        try await download(release, to: image, session: session)
         // Mounting hands the file to the system, so only the developer's own images get that far.
         guard isSigned(image, satisfying: developerRequirement) else { throw UpdateError.untrustedApp }
 
@@ -220,6 +248,23 @@ nonisolated enum UpdateInstaller {
 
         try verify(staged, version: release.version, isNewerThan: currentVersion)
         _ = try files.replaceItemAt(app, withItemAt: staged)
+    }
+
+    private static func download(_ release: OrbitRelease, to image: URL, session: URLSession) async throws {
+        var failure: any Error = UpdateError.damagedDownload
+        for url in release.downloadURLs {
+            do {
+                let (file, response) = try await session.download(from: url)
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      try sha256(of: file) == release.sha256 else { throw UpdateError.damagedDownload }
+                try FileManager.default.moveItem(at: file, to: image)
+                return
+            } catch {
+                failure = error
+            }
+        }
+        throw failure
     }
 
     /// Checks the staged copy itself, so nothing can be swapped in between this check and the replacement.

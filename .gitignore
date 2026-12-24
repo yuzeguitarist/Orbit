@@ -58,3 +58,7 @@ Packages/
 **/Secrets.*
 xcuserdata/
 build_packaging/
+
+# Cloudflare tools
+.wrangler/
+.cloudflare/
