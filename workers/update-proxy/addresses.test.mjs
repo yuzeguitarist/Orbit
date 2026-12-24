@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { candidates, checkAccess, choose, plan, summarize } from "./addresses.mjs";
+import { candidates, checkAccess, choose, fault, plan, summarize } from "./addresses.mjs";
 
 const answer = (asn, total, colo = "HKG", statusCode = 200) => ({ probe: { asn }, result: { statusCode, timings: { total }, rawBody: `h=x\ncolo=${colo}\n` } });
 const everywhere = (telecom, unicom, mobile) => [
@@ -40,6 +40,15 @@ test("addresses change only for a clear gain or when one in use fails", () => {
   // With too few good results nothing is known well enough to act on.
   assert.equal(choose([row("a", Infinity), row("c", 200)], current), null);
   assert.equal(choose([], current), null);
+});
+
+test("an address serves the name if it answers with the page or the domain's own challenge", () => {
+  const expects = /"tag_name"/;
+  assert.equal(fault({ statusCode: 200, headers: {} }, '{"tag_name":"v1.7"}', expects), null);
+  assert.equal(fault({ statusCode: 403, headers: { "cf-mitigated": "challenge" } }, "<html>", expects), null);
+  assert.equal(fault({ statusCode: 200, headers: {} }, "another site", expects), "answered 200");
+  // Cloudflare refuses names that an address is not meant for, without a challenge.
+  assert.equal(fault({ statusCode: 403, headers: {} }, "error code: 1034", expects), "answered 403");
 });
 
 test("records are changed in place, and only this name's", () => {

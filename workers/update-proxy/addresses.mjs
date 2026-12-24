@@ -103,15 +103,21 @@ async function resolve(name) {
   return Answer.filter(({ type }) => type === 1).map(({ data }) => data);
 }
 
-/** Asks for the host's own page at this address, with the usual certificate check. Answers with what is wrong, if anything. */
-function problem({ name, path, expects }, address) {
+/**
+ * What is wrong with an address's answer, or null. The domain's Bot Fight Mode challenges GitHub's runners. That challenge
+ * comes from the domain's own settings, after its certificate was checked, so the address does serve the name.
+ */
+export function fault({ statusCode, headers }, body, expects) {
+  if (headers["cf-mitigated"] === "challenge" || (statusCode === 200 && expects.test(body))) return null;
+  return `answered ${statusCode}`;
+}
+
+/** Asks for the host's own page at this address, with the usual certificate check. */
+export function problem({ name, path, expects }, address) {
   return new Promise((done) => {
     const request = https.get({ host: address, servername: name, path, headers: { Host: name }, timeout: 15_000 }, (response) => {
       let body = "";
-      response.on("data", (chunk) => (body += chunk)).on("end", () => {
-        const answer = [response.statusCode, response.headers["cf-mitigated"]].filter(Boolean).join(" ");
-        done(response.statusCode === 200 && expects.test(body) ? null : `answered ${answer}`);
-      });
+      response.on("data", (chunk) => (body += chunk)).on("end", () => done(fault(response, body, expects)));
     });
     request.on("timeout", () => request.destroy(new Error("timed out"))).on("error", (error) => done(error.code ?? error.message));
   });
@@ -178,6 +184,7 @@ async function main(args) {
     // Only addresses that answer for this name take part, so a restricted one can never be chosen.
     const problems = await Promise.all(rows.map(({ address }) => problem(host, address)));
     rows.forEach(({ address }, i) => problems[i] && report(`${address} is left out: ${problems[i]}.`));
+    if (problems.every(Boolean)) throw new Error(`No address answered for ${host.name}, so DNS stays as it is.`);
     const wanted = choose(rows.filter((_, i) => !problems[i]), inUse[host.name]);
     if (!wanted) report(`\`${host.name}\` stays on ${inUse[host.name].join(", ")}.`);
     else if (!applying) report(`\`${host.name}\` would move from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
