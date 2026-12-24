@@ -40,6 +40,6 @@ node --test
 npx wrangler deploy
 ```
 
-`GITHUB_TOKEN` is an optional secret (`npx wrangler secret put GITHUB_TOKEN`). Without it GitHub counts requests against an
-address shared with other Workers and refuses some of them. The last good answer then stays in place until a later request
-succeeds, so a new release can take longer to appear.
+No secrets are needed. GitHub's API refuses some requests from addresses that Workers share, so the release then comes from
+GitHub's public web pages. If both fail, the last good answer stays in place until a later request succeeds. An optional
+`GITHUB_TOKEN` secret makes the API reliable, should those pages ever change.

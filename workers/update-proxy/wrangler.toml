@@ -8,9 +8,6 @@ preview_urls = false
 binding = "RELEASES"
 id = "e946a18ccc7e41bf837f542ce1eb3b3d"
 
-# GITHUB_TOKEN is an optional secret: wrangler secret put GITHUB_TOKEN
-# A fine-grained token with read access to public repositories is enough.
-
 [[routes]]
 pattern = "orbit-update-proxy.deckclip.app"
 custom_domain = true

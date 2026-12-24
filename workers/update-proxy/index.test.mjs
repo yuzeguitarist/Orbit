@@ -96,6 +96,25 @@ test("an old release is checked first, and an outage serves the last good one", 
   assert.equal(JSON.parse((await get("/latest")).body).tag_name, "v1.9");
 });
 
+test("GitHub's web pages step in when the API refuses", async () => {
+  const other = "b".repeat(64);
+  const entry = (name, hash) => `<a href="/yuzeguitarist/Orbit/releases/download/v1.9/${name}" rel="nofollow">${name}</a><span>${hash ? `sha256:${hash}` : ""}</span>`;
+  let assets = entry("Orbit.dmg.sig", other) + entry("Orbit.dmg", sha) + entry("Z.zip", other);
+  upstream = async (url) => {
+    if (url.startsWith("https://api.")) return new Response("limited", { status: 403 });
+    if (url.endsWith("/releases/latest")) return new Response(null, { status: 302, headers: { Location: "https://github.com/yuzeguitarist/Orbit/releases/tag/v1.9" } });
+    assert.equal(url, "https://github.com/yuzeguitarist/Orbit/releases/expanded_assets/v1.9");
+    return new Response(assets);
+  };
+  const { assets: [asset], tag_name, html_url } = JSON.parse((await get("/latest")).body);
+  assert.deepEqual([tag_name, html_url, asset.digest], ["v1.9", "https://github.com/yuzeguitarist/Orbit/releases/tag/v1.9", `sha256:${sha}`]);
+
+  // A missing hash must not be borrowed from the next file.
+  releases.clear();
+  assets = entry("Orbit.dmg") + entry("Z.zip", other);
+  assert.equal((await get("/latest")).status, 502);
+});
+
 test("a release Orbit could not verify is never announced", async () => {
   for (const changes of [{ tag_name: "nightly" }, { assets: [] }, { assets: undefined },
     { assets: [{ name: "Orbit.dmg" }] }, { assets: [{ name: "Orbit.dmg", digest: "sha256:abc" }] }]) {

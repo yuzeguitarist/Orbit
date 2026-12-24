@@ -3,7 +3,6 @@
 
 const REPO = "yuzeguitarist/Orbit";
 const ASSET = "Orbit.dmg";
-// GitHub limits requests per address, and Workers share theirs, so it refuses some of them. A stored answer hides that.
 const FRESH_MS = 10 * 60 * 1000;
 const STALE_MS = 60 * 60 * 1000;
 const TAG = /^v\d+(\.\d+){1,3}$/;
@@ -45,28 +44,48 @@ async function latest(origin, env, ctx) {
 
 /** Stores GitHub's latest release. The last good answer stays in place when GitHub has none. */
 async function refresh(env) {
-  try {
-    const headers = { Accept: "application/vnd.github+json", "User-Agent": "OrbitUpdateProxy" };
-    // Optional. GitHub counts requests with a token separately and does not refuse them.
-    if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
-    const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers,
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-    const release = reduce(await response.json());
-    await env.RELEASES.put("latest", JSON.stringify(release));
-    return release;
-  } catch (error) {
-    console.error(JSON.stringify({ message: "latest release unavailable", error: String(error) }));
-    return null;
+  for (const source of [fromAPI, fromPages]) {
+    try {
+      const { tag, page, sha256 } = await source(env);
+      if (!TAG.test(tag) || !SHA256.test(sha256)) throw new Error("The latest release has no verifiable Orbit.dmg");
+      const release = { tag, page, sha256, checkedAt: Date.now() };
+      await env.RELEASES.put("latest", JSON.stringify(release));
+      return release;
+    } catch (error) {
+      console.error(JSON.stringify({ message: "release source failed", source: source.name, error: String(error) }));
+    }
   }
+  return null;
 }
 
-function reduce({ tag_name: tag, html_url: page, assets }) {
-  const sha256 = assets?.find(({ name }) => name === ASSET)?.digest?.replace(/^sha256:/, "") ?? "";
-  if (!TAG.test(tag) || !SHA256.test(sha256)) throw new Error("The latest release has no verifiable Orbit.dmg");
-  return { tag, page, sha256, checkedAt: Date.now() };
+async function fromAPI(env) {
+  const headers = { Accept: "application/vnd.github+json" };
+  if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  const response = await ask(`https://api.github.com/repos/${REPO}/releases/latest`, { headers });
+  const { tag_name: tag, html_url: page, assets } = await response.json();
+  return { tag, page, sha256: assets?.find(({ name }) => name === ASSET)?.digest?.replace(/^sha256:/, "") };
+}
+
+/** GitHub's web pages name the same release and hash, without the API's limit on shared addresses. */
+async function fromPages() {
+  const redirect = await ask(`https://github.com/${REPO}/releases/latest`, { redirect: "manual" });
+  const page = redirect.headers.get("Location") ?? "";
+  const tag = page.split("/").pop();
+  if (!TAG.test(tag)) throw new Error("GitHub named no release");
+  const html = await (await ask(`https://github.com/${REPO}/releases/expanded_assets/${tag}`)).text();
+  // Each file's link is followed by its hash. Stop at the next link, so another file's hash is never taken.
+  const [, entry = ""] = html.split(`/releases/download/${tag}/${ASSET}"`);
+  return { tag, page, sha256: entry.split("/releases/download/")[0].match(/sha256:([0-9a-f]{64})/)?.[1] };
+}
+
+async function ask(url, { headers, ...options } = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { "User-Agent": "OrbitUpdateProxy", ...headers },
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok && !(options.redirect === "manual" && response.status === 302)) throw new Error(`GitHub answered ${response.status}`);
+  return response;
 }
 
 async function download(origin, tag, sha256, ctx) {
