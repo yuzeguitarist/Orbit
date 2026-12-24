@@ -82,12 +82,12 @@ struct AppInfo: Hashable {
         // 同一个包运行多个实例时，系统可能打开另一个实例。
         guard let bundleURL,
               NSWorkspace.shared.runningApplications.filter({ $0.bundleURL == bundleURL }).count <= 1 else { return nil }
-        if Self.isApplication(bundleURL) { return bundleURL }
         // Steam 等应用运行在没有 .app 扩展名的包里，直接打开只会在访达中显示文件夹。
-        return application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
+        let installed = application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
+        return [bundleURL, installed].compactMap(\.self).first(where: Self.isApplication)
     }
 
-    static func isApplication(_ url: URL) -> Bool {
+    private static func isApplication(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isApplicationKey]))?.isApplication == true
     }
 
