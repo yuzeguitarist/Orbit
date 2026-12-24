@@ -132,9 +132,10 @@
 "update.install" = "Aktualisieren und neu öffnen";
 "update.installing" = "Aktualisierung auf Orbit %@ …";
 "update.page" = "Downloadseite öffnen";
-"menu.update.install" = "Auf Orbit %@ aktualisieren …";
+"menu.update.install" = "Auf Orbit %@ aktualisieren";
 "update.error.download" = "Das Update konnte nicht geladen werden. Versuche es später erneut.";
 "update.error.untrusted" = "Die Signatur des Updates konnte nicht bestätigt werden. Es wurde nicht installiert.";
 "update.error.location" = "Orbit kann an diesem Ort nicht ersetzt werden. Aktualisiere es über die Downloadseite.";
 "settings.usage.scroll" = "Mit zwei Fingern oder dem Mausrad scrollen, um die Karte zu wechseln";
 "ring.open_clipboard" = "Für die Zwischenablage Shift antippen";
+"update.installed" = "Orbit wurde aktualisiert. Zum Abschließen beenden und erneut öffnen.";

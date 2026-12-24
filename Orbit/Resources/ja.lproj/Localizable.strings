@@ -132,9 +132,10 @@
 "update.install" = "アップデートして開き直す";
 "update.installing" = "Orbit %@ にアップデート中…";
 "update.page" = "ダウンロードページを開く";
-"menu.update.install" = "Orbit %@ にアップデート…";
+"menu.update.install" = "Orbit %@ にアップデート";
 "update.error.download" = "アップデートをダウンロードできませんでした。後でもう一度お試しください。";
 "update.error.untrusted" = "アップデートの署名を確認できなかったため、インストールしませんでした。";
 "update.error.location" = "現在の場所にある Orbit は置き換えられません。ダウンロードページからアップデートしてください。";
 "settings.usage.scroll" = "2 本指のスクロールまたはマウスホイールでカードを切り替え";
 "ring.open_clipboard" = "Shift を押すとクリップボードを表示";
+"update.installed" = "Orbit をアップデートしました。終了して開き直すと完了します。";

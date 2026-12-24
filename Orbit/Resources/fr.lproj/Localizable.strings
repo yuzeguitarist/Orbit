@@ -132,9 +132,10 @@
 "update.install" = "Mettre à jour et rouvrir";
 "update.installing" = "Mise à jour vers Orbit %@…";
 "update.page" = "Ouvrir la page de téléchargement";
-"menu.update.install" = "Mettre à jour vers Orbit %@…";
+"menu.update.install" = "Mettre à jour vers Orbit %@";
 "update.error.download" = "Impossible de télécharger la mise à jour. Réessayez plus tard.";
 "update.error.untrusted" = "La signature de la mise à jour n’a pas pu être vérifiée. Elle n’a pas été installée.";
 "update.error.location" = "Orbit ne peut pas être remplacé à cet emplacement. Mettez-le à jour depuis la page de téléchargement.";
 "settings.usage.scroll" = "Faites défiler avec deux doigts ou la molette pour changer de carte";
 "ring.open_clipboard" = "Touchez Maj pour le presse-papiers";
+"update.installed" = "Orbit a été mis à jour. Quittez l’app et rouvrez-la pour terminer.";

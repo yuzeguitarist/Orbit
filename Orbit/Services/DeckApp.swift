@@ -11,6 +11,18 @@ enum DeckApp {
         case running
     }
 
+    /// The first version that speaks bridge protocol 2, which the clipboard ring requires.
+    static let minimumVersion = "1.4.8"
+
+    static var runningVersion: String? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first?.bundleURL
+            .flatMap(Bundle.init(url:))?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    }
+
+    static func isOutdated(version: String?) -> Bool {
+        version.map { OrbitRelease.isVersion(minimumVersion, newerThan: $0) } ?? false
+    }
+
     static var installedURL: URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
     }

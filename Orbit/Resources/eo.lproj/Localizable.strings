@@ -132,9 +132,10 @@
 "update.install" = "Ĝisdatigi kaj remalfermi";
 "update.installing" = "Ĝisdatigo al Orbit %@…";
 "update.page" = "Malfermi la elŝutan paĝon";
-"menu.update.install" = "Ĝisdatigi al Orbit %@…";
+"menu.update.install" = "Ĝisdatigi al Orbit %@";
 "update.error.download" = "Ne eblis elŝuti la ĝisdatigon. Provu denove poste.";
 "update.error.untrusted" = "La subskribo de la ĝisdatigo ne estis konfirmita. Ĝi ne estis instalita.";
 "update.error.location" = "Orbit ne povas esti anstataŭigita en ĉi tiu loko. Ĝisdatigu ĝin de la elŝuta paĝo.";
 "settings.usage.scroll" = "Rulumu per du fingroj aŭ la musrado por ŝanĝi karton";
 "ring.open_clipboard" = "Premu Shift por la tondejo";
+"update.installed" = "Orbit estas ĝisdatigita. Fermu kaj remalfermu ĝin por fini.";

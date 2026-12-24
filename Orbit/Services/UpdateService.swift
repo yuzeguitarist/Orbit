@@ -74,7 +74,17 @@ final class UpdateService: ObservableObject {
         case upToDate
         case available(OrbitRelease)
         case installing(OrbitRelease)
+        /// The new version is in place, but it could not be opened from here.
+        case installed
         case failed(String, release: OrbitRelease?)
+
+        /// The newer version this state is about, including one whose installation failed.
+        var release: OrbitRelease? {
+            switch self {
+            case .available(let release), .installing(let release), .failed(_, let release?): release
+            default: nil
+            }
+        }
     }
 
     @Published private(set) var state: State = .idle
@@ -84,6 +94,7 @@ final class UpdateService: ObservableObject {
     private static let feed = URL(string: "https://api.github.com/repos/yuzeguitarist/Orbit/releases/latest")!
     private let session: URLSession
     private var timer: Timer?
+    private var lastCheck = OrbitConfig.defaults.double(forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
 
     init(session: URLSession = URLSession(configuration: .ephemeral)) {
         self.session = session
@@ -93,12 +104,16 @@ final class UpdateService: ObservableObject {
         OrbitConfig.defaults.object(forKey: OrbitConfig.DefaultsKey.checksForUpdates) as? Bool ?? true
     }
 
-    /// The release waiting to be installed, for the menu bar.
+    /// The release that can be installed now.
     var availableRelease: OrbitRelease? {
-        switch state {
-        case .available(let release), .failed(_, let release?): release
-        default: nil
-        }
+        if case .installing = state { return nil }
+        return state.release
+    }
+
+    var isCheckDue: Bool {
+        let elapsed = Date().timeIntervalSince1970 - lastCheck
+        // A clock set back must not postpone checks indefinitely.
+        return elapsed < 0 || elapsed >= Self.checkInterval
     }
 
     func startAutomaticChecks() {
@@ -114,20 +129,16 @@ final class UpdateService: ObservableObject {
     }
 
     private func checkIfDue() {
-        let last = OrbitConfig.defaults.double(forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
-        let elapsed = Date().timeIntervalSince1970 - last
-        // A clock set back must not postpone checks indefinitely.
-        guard Self.checksAutomatically, elapsed < 0 || elapsed >= Self.checkInterval else { return }
+        guard Self.checksAutomatically, isCheckDue else { return }
         Task { await check(isAutomatic: true) }
     }
 
     func check(isAutomatic: Bool = false) async {
         switch state {
-        case .checking, .installing: return
+        case .checking, .installing, .installed: return
         default: break
         }
         let previous = state
-        let knownRelease = availableRelease
         state = .checking
         do {
             var request = URLRequest(url: Self.feed)
@@ -135,24 +146,32 @@ final class UpdateService: ObservableObject {
             let (data, response) = try await session.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let release = try OrbitRelease(gitHubResponse: data)
-            OrbitConfig.defaults.set(Date().timeIntervalSince1970, forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
-            state = release.isNewer(than: currentVersion) ? .available(release) : .upToDate
+            let isNewer = release.isNewer(than: currentVersion)
+            lastCheck = Date().timeIntervalSince1970
+            // The found release lives only in memory, so the next launch has to look it up again.
+            OrbitConfig.defaults.set(isNewer ? 0 : lastCheck, forKey: OrbitConfig.DefaultsKey.lastUpdateCheck)
+            state = isNewer ? .available(release) : .upToDate
         } catch {
             // Being offline is not worth reporting unless the user asked, and it does not take back an update already found.
-            state = isAutomatic || knownRelease != nil ? previous : .failed(error.localizedDescription, release: nil)
+            state = isAutomatic || previous.release != nil ? previous : .failed(error.localizedDescription, release: nil)
         }
     }
 
     func install() async {
         guard let release = availableRelease else { return }
         state = .installing(release)
+        let app = Bundle.main.bundleURL
         do {
-            let app = Bundle.main.bundleURL
             try await UpdateInstaller.install(release, over: app, currentVersion: currentVersion, session: session)
+        } catch {
+            state = .failed(error.localizedDescription, release: release)
+            return
+        }
+        do {
             try UpdateInstaller.relaunch(app)
             NSApp.terminate(nil)
         } catch {
-            state = .failed(error.localizedDescription, release: release)
+            state = .installed
         }
     }
 }

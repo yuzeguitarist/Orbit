@@ -55,7 +55,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyService.shared.startListening(promptForPermission: true)
         // A menu bar app has no other place to say that an update is waiting.
         updateObserver = UpdateService.shared.$state
-            .map { if case .available = $0 { true } else { false } }
+            .filter { $0 != .checking }
+            .map { $0.release != nil }
             .removeDuplicates()
             .sink { [weak self] in self?.statusItem?.button?.image = Self.statusImage(showsUpdate: $0) }
         UpdateService.shared.startAutomaticChecks()
@@ -162,7 +163,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(
             title: release.map { String(format: NSLocalizedString("menu.update.install", comment: ""), $0.version) }
                 ?? NSLocalizedString("menu.update.check", comment: ""),
-            action: release == nil ? #selector(checkForUpdates) : #selector(openSettings),
+            action: release == nil ? #selector(checkForUpdates) : #selector(installUpdate),
             keyEquivalent: ""
         ))
         menu.addItem(NSMenuItem.separator())
@@ -190,6 +191,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func checkForUpdates() {
         SettingsWindowController.shared.show()
         Task { await UpdateService.shared.check() }
+    }
+
+    @objc private func installUpdate() {
+        // Settings shows the progress, and what to do if it fails.
+        SettingsWindowController.shared.show()
+        Task { await UpdateService.shared.install() }
     }
 
     @objc private func quitApp() {

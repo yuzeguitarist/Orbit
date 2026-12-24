@@ -132,9 +132,10 @@
 "update.install" = "更新并重新打开";
 "update.installing" = "正在更新到 Orbit %@…";
 "update.page" = "打开下载页";
-"menu.update.install" = "更新到 Orbit %@…";
+"menu.update.install" = "更新到 Orbit %@";
 "update.error.download" = "无法下载更新，请稍后再试。";
 "update.error.untrusted" = "更新未通过签名校验，没有安装。";
 "update.error.location" = "当前位置的 Orbit 无法直接替换，请从下载页更新。";
 "settings.usage.scroll" = "双指滑动或滚动滚轮，逐张切换卡片";
 "ring.open_clipboard" = "轻按 Shift 查看剪贴板";
+"update.installed" = "Orbit 已更新，退出后重新打开即可完成。";

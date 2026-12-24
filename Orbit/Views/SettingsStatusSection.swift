@@ -50,10 +50,16 @@ struct SettingsStatusSection: View {
             }
         case .installing(let release):
             SettingsStatusRow(symbol: nil, text: format("update.installing", release.version)) {}
+        case .installed:
+            SettingsStatusRow(symbol: "checkmark.circle.fill", color: .green,
+                              text: NSLocalizedString("update.installed", comment: "")) {
+                Button("menu.quit") { NSApp.terminate(nil) }
+            }
         case .failed(let message, let release):
             SettingsStatusRow(symbol: "exclamationmark.triangle.fill", color: .orange, text: message) {
                 if let release {
                     Button("update.page") { NSWorkspace.shared.open(release.pageURL) }
+                    Button("deck.action.retry") { Task { await updates.install() } }
                 } else {
                     check
                 }
@@ -110,8 +116,8 @@ private struct DeckConnectionRow: View {
                                   text: NSLocalizedString("settings.deck.connected", comment: "")) {}
             case .interrupted(let message, let recovery):
                 // Deck is optional, so its absence is not a warning.
-                SettingsStatusRow(symbol: recovery == .retry ? "exclamationmark.triangle.fill" : "circle.dotted",
-                                  color: recovery == .retry ? .orange : .secondary, text: message) {
+                SettingsStatusRow(symbol: isOptional(recovery) ? "circle.dotted" : "exclamationmark.triangle.fill",
+                                  color: isOptional(recovery) ? .secondary : .orange, text: message) {
                     Button(recovery.actionTitle) { recover(recovery) }
                 }
             }
@@ -121,12 +127,17 @@ private struct DeckConnectionRow: View {
         .onDisappear { refresh?.cancel() }
     }
 
+    private func isOptional(_ recovery: DeckRecovery) -> Bool {
+        recovery == .getDeck || recovery == .openDeck
+    }
+
     private func recover(_ recovery: DeckRecovery) {
         switch recovery {
         case .getDeck:
             NSWorkspace.shared.open(DeckApp.website)
         case .openDeck, .updateDeck:
-            DeckApp.open(inBackground: true)
+            // Updating happens in Deck itself.
+            DeckApp.open(inBackground: recovery == .openDeck)
             connection = .checking
             check(launchTimeout: .seconds(12))
         case .retry:
@@ -142,7 +153,11 @@ private struct DeckConnectionRow: View {
             while !Task.isCancelled {
                 do {
                     _ = try await OrbitBridgeClient.shared.health()
-                    connection = .connected
+                    guard !Task.isCancelled else { return }
+                    // The health reply has no protocol version, and asking for clipboard items could prompt for a password.
+                    connection = DeckApp.isOutdated(version: DeckApp.runningVersion)
+                        ? .interrupted(OrbitBridgeError.incompatibleVersion.localizedDescription, .updateDeck)
+                        : .connected
                     return
                 } catch where ContinuousClock.now < deadline {
                     try? await Task.sleep(for: .milliseconds(250))

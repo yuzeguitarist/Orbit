@@ -88,7 +88,8 @@ final class ClipboardRingViewModel: ObservableObject {
         canSelectItem ? selectedItem : nil
     }
 
-    /// - Parameter launchTimeout: How long to keep trying while Deck starts.
+    /// - Parameter launchTimeout: How long to keep trying while Deck does not accept connections yet.
+    ///   A request it has accepted may take longer, because the user may be authenticating in Deck.
     func loadItemsForRing(launchTimeout: Duration = .zero) {
         invalidatePendingShare()
         clearItems()

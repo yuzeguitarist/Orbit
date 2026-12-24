@@ -56,6 +56,21 @@ struct RingFeedbackTests {
         model.resetPresentationState()
     }
 
+    @Test func holdingFilesOverTheCentreTapsOnlyWhenAirDropAppears() {
+        let model = ring(1)
+        model.isFullyExpanded = true
+        let events = recording {
+            model.handleFileDragEntered(urls: [URL(filePath: "/nonexistent/orbit-test-file")])
+            for _ in 0..<5 { model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move]) }
+            // The same action is still offered after the source narrows what it allows.
+            model.handleFileDragUpdated(isOverCenter: true, allowed: .copy)
+            model.handleFileDragUpdated(isOverCenter: false, allowed: .copy)
+            model.handleFileDragUpdated(isOverCenter: true, allowed: .copy)
+        }
+        #expect(events == [.threshold, .threshold])
+        model.handleFileDragExited()
+    }
+
     @Test func aCardReachedWhileOpeningIsSelectedOnlyIfThePointerTravelled() {
         for (distance, expected) in [(CGFloat(3), -1), (OpeningHover.minimumTravel, 1)] {
             let model = ring(3)
@@ -170,5 +185,8 @@ struct ClipboardPresentationTests {
         #expect(DeckRecovery(error: OrbitBridgeError.incompatibleVersion, status: .running) == .updateDeck)
         #expect(DeckRecovery(error: OrbitBridgeError.unauthorized, status: .running) == .retry)
         #expect(DeckRecovery(error: URLError(.timedOut), status: .running) == .retry)
+        for (version, isOutdated) in [("1.4.7", true), ("1.4.8", false), ("1.4.10", false), ("2.0", false), (nil, false)] {
+            #expect(DeckApp.isOutdated(version: version) == isOutdated)
+        }
     }
 }

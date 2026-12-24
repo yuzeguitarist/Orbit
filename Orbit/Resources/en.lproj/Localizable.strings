@@ -132,9 +132,10 @@
 "update.install" = "Update and Reopen";
 "update.installing" = "Updating to Orbit %@…";
 "update.page" = "Open Download Page";
-"menu.update.install" = "Update to Orbit %@…";
+"menu.update.install" = "Update to Orbit %@";
 "update.error.download" = "The update couldn’t be downloaded. Try again later.";
 "update.error.untrusted" = "The update failed its signature check and was not installed.";
 "update.error.location" = "Orbit can’t be replaced in its current location. Update it from the download page.";
 "settings.usage.scroll" = "Scroll with two fingers or the mouse wheel to move between cards";
 "ring.open_clipboard" = "Tap Shift for the clipboard";
+"update.installed" = "Orbit was updated. Quit and open it again to finish.";

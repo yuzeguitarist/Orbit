@@ -132,9 +132,10 @@
 "update.install" = "Oppdater og åpne på nytt";
 "update.installing" = "Oppdaterer til Orbit %@…";
 "update.page" = "Åpne nedlastingssiden";
-"menu.update.install" = "Oppdater til Orbit %@…";
+"menu.update.install" = "Oppdater til Orbit %@";
 "update.error.download" = "Kunne ikke laste ned oppdateringen. Prøv igjen senere.";
 "update.error.untrusted" = "Signaturen til oppdateringen kunne ikke bekreftes. Den ble ikke installert.";
 "update.error.location" = "Orbit kan ikke erstattes på denne plasseringen. Oppdater fra nedlastingssiden.";
 "settings.usage.scroll" = "Rull med to fingre eller musehjulet for å bytte kort";
 "ring.open_clipboard" = "Trykk på Shift for utklippstavlen";
+"update.installed" = "Orbit er oppdatert. Avslutt og åpne på nytt for å fullføre.";

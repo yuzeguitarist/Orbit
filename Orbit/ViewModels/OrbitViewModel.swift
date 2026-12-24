@@ -540,8 +540,9 @@ final class OrbitViewModel: ObservableObject {
             // A modifier can change the drag source's permissions without moving the pointer.
             dropTimer.cancel()
             fileDragState.centerOperations = operations
+            let previous = airDropIndicatorState
             airDropIndicatorState = operations.contains(.copy) ? .airdrop : .hidden
-            if airDropIndicatorState == .airdrop { Haptics.play(.threshold) }
+            if airDropIndicatorState == .airdrop, previous != .airdrop { Haptics.play(.threshold) }
             if operations.contains(.move) {
                 dropTimer.start { [weak self] state in
                     self?.airDropIndicatorState = state

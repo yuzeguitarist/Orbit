@@ -84,10 +84,31 @@ struct UpdateServiceTests {
         }
         await updates.check()
         #expect(updates.availableRelease?.version == "99.0")
+        #expect(!updates.isCheckDue)
+        // A relaunch forgets the release, so it has to look again without waiting a day.
+        #expect(UpdateService(session: .shared).isCheckDue)
         let found = updates.state
         for isAutomatic in [true, false] {
             await updates.check(isAutomatic: isAutomatic)
             #expect(updates.state == found)
+        }
+
+        ReleaseStub.bodies.withLock {
+            $0 = [#"{"tag_name":"v0","html_url":"https://example.com","assets":[{"name":"Orbit.dmg","browser_download_url":"https://example.com/Orbit.dmg","digest":"sha256:ab"}]}"#]
+        }
+        // GitHub is authoritative: a release that was withdrawn is no longer offered.
+        await updates.check()
+        #expect(updates.state == .upToDate)
+        #expect(!UpdateService(session: .shared).isCheckDue)
+    }
+
+    @Test @MainActor func aReleaseStaysKnownWhileItInstallsAndAfterAFailure() throws {
+        let release = try release()
+        for state in [UpdateService.State.available(release), .installing(release), .failed("", release: release)] {
+            #expect(state.release == release)
+        }
+        for state in [UpdateService.State.idle, .checking, .upToDate, .installed, .failed("", release: nil)] {
+            #expect(state.release == nil)
         }
     }
 }
