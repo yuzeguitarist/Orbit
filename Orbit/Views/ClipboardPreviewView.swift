@@ -96,8 +96,8 @@ struct ClipboardPreviewView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .truncationMode(.middle)
-                if link.host() != nil, link.path().count > 1 {
-                    Text(link.path(percentEncoded: false).prefix(200))
+                if !link.shortPath.isEmpty {
+                    Text(link.shortPath)
                         .font(.system(size: fontSize - 1.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(3)

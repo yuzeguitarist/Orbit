@@ -108,7 +108,7 @@ extension OrbitClipboardSummary {
     var spokenDescription: String {
         let content: String
         if let link {
-            content = String(link.absoluteString.prefix(200))
+            content = link.shortHost + link.shortPath
         } else if color != nil || primaryFilePath != nil || itemTypeValue == .image || snippet.isEmpty {
             content = [title, subtitle].compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
                 .joined(separator: ", ")

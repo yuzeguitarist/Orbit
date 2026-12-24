@@ -183,8 +183,10 @@ struct ClipboardPresentationTests {
 
     @Test func voiceOverHearsWhatThePreviewShows() {
         let age = item("text", title: "").age
-        let link = "https://www.example.com/a/b"
-        #expect(item("url", title: "x", url: link).spokenDescription == "\(link), Sample, \(age)")
+        for link in ["https://www.example.com/a/b", "https://user:secret@example.com/a/b?token=secret#secret"] {
+            #expect(item("url", title: "x", url: link).spokenDescription == "example.com/a/b, Sample, \(age)")
+        }
+        #expect(item("url", title: "x", url: "https://example.com/").spokenDescription == "example.com, Sample, \(age)")
         #expect(item("color", title: "Brand", subtitle: "#00FF00").spokenDescription == "Brand, #00FF00, Sample, \(age)")
         #expect(item("image", title: "1600 × 1000", subtitle: "1600 × 1000").spokenDescription == "1600 × 1000, Sample, \(age)")
         #expect(item("text", title: "   ", subtitle: "3 characters").spokenDescription.contains("3 characters"))

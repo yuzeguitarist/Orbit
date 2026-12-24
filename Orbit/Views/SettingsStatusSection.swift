@@ -152,6 +152,8 @@ private struct DeckConnectionRow: View {
         refresh = Task {
             while !Task.isCancelled {
                 do {
+                    // The request carries Deck's token. Without Deck, any process could be listening on its port.
+                    guard DeckApp.status == .running else { throw OrbitBridgeError.unavailable }
                     _ = try await OrbitBridgeClient.shared.health()
                     guard !Task.isCancelled else { return }
                     // The health reply has no protocol version, and asking for clipboard items could prompt for a password.

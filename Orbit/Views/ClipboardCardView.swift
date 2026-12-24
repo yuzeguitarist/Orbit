@@ -207,4 +207,10 @@ extension URL {
         guard let host = host(), !host.isEmpty else { return String(absoluteString.prefix(80)) }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
+
+    /// The path shown below the host. Queries, fragments and credentials can hold secrets, so they are left out.
+    var shortPath: String {
+        guard host() != nil, path().count > 1 else { return "" }
+        return String(path(percentEncoded: false).prefix(200))
+    }
 }
