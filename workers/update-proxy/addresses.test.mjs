@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import https from "node:https";
 import { test } from "node:test";
-import { candidates, choose, plan, summarize } from "./addresses.mjs";
+import { candidates, checkAccess, choose, fault, plan, problem, summarize } from "./addresses.mjs";
 
 const answer = (asn, total, colo = "HKG", statusCode = 200) => ({ probe: { asn }, result: { statusCode, timings: { total }, rawBody: `h=x\ncolo=${colo}\n` } });
 const everywhere = (telecom, unicom, mobile) => [
@@ -42,6 +44,29 @@ test("addresses change only for a clear gain or when one in use fails", () => {
   assert.equal(choose([], current), null);
 });
 
+test("an address serves the name if it answers with the page or the domain's own challenge", () => {
+  const expects = /"tag_name"/;
+  assert.equal(fault({ statusCode: 200, headers: {} }, '{"tag_name":"v1.7"}', expects), null);
+  assert.equal(fault({ statusCode: 403, headers: { "cf-mitigated": "challenge" } }, "<html>", expects), null);
+  assert.equal(fault({ statusCode: 200, headers: {} }, "another site", expects), "answered 200");
+  // Cloudflare refuses names that an address is not meant for, without a challenge.
+  assert.equal(fault({ statusCode: 403, headers: {} }, "error code: 1034", expects), "answered 403");
+});
+
+test("a connection that drops after the headers counts as a problem", { timeout: 2000 }, async (t) => {
+  t.mock.method(https, "get", (options, answer) => {
+    // Node reports a dropped response only to those who listen for it.
+    const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
+    setImmediate(() => {
+      answer(response);
+      response.emit("data", '{"tag_name"');
+      if (response.listenerCount("error")) response.emit("error", Object.assign(new Error("aborted"), { code: "ECONNRESET" }));
+    });
+    return new EventEmitter();
+  });
+  assert.equal(await problem({ name: "cn.test", path: "/latest", expects: /x/ }, "192.0.2.1"), "ECONNRESET");
+});
+
 test("records are changed in place, and only this name's", () => {
   const name = "cn.test";
   const records = [
@@ -54,4 +79,26 @@ test("records are changed in place, and only this name's", () => {
   });
   assert.deepEqual(plan(name, records, ["a"]), { patches: [], posts: [], deletes: [{ id: "2" }] });
   assert.deepEqual(plan(name, records, ["a", "b"]), { patches: [], posts: [], deletes: [] });
+});
+
+test("the token is checked by a write that leaves the addresses alone", async (t) => {
+  const host = { name: "cn.test" };
+  const access = { token: "secret", zone: "zone" };
+  const records = [{ id: "1", type: "A", name: host.name, content: "a", ttl: 300 }, { id: "2", type: "A", name: host.name, content: "b", ttl: 300 }];
+  const sent = [];
+  let refusal = null;
+  t.mock.method(globalThis, "fetch", async (url, { method = "GET", headers, body } = {}) => {
+    assert.equal(headers.Authorization, "Bearer secret");
+    sent.push([method, new URL(url).pathname, body && JSON.parse(body)]);
+    return refusal === method ? new Response("Authentication error", { status: 403 }) : Response.json({ result: records });
+  });
+  await checkAccess(host, access);
+  assert.deepEqual(sent, [
+    ["GET", "/client/v4/zones/zone/dns_records", undefined],
+    ["POST", "/client/v4/zones/zone/dns_records/batch", { patches: [{ id: "1", ttl: 300 }, { id: "2", ttl: 300 }] }],
+  ]);
+  // A token that may only read fails at the write, one that is revoked already at the read.
+  for (refusal of ["GET", "POST"]) {
+    await assert.rejects(checkAccess(host, access), (error) => /could not update cn\.test.*403/.test(error.message) && !error.message.includes("secret"));
+  }
 });

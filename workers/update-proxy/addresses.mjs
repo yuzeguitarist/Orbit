@@ -103,22 +103,45 @@ async function resolve(name) {
   return Answer.filter(({ type }) => type === 1).map(({ data }) => data);
 }
 
+/**
+ * What is wrong with an address's answer, or null. The domain's Bot Fight Mode challenges GitHub's runners. That challenge
+ * comes from the domain's own settings, after its certificate was checked, so the address does serve the name.
+ */
+export function fault({ statusCode, headers }, body, expects) {
+  if (headers["cf-mitigated"] === "challenge" || (statusCode === 200 && expects.test(body))) return null;
+  return `answered ${statusCode}`;
+}
+
 /** Asks for the host's own page at this address, with the usual certificate check. */
-function serves({ name, path, expects }, address) {
+export function problem({ name, path, expects }, address) {
   return new Promise((done) => {
+    const failed = (error) => done(error.code ?? error.message);
     const request = https.get({ host: address, servername: name, path, headers: { Host: name }, timeout: 15_000 }, (response) => {
       let body = "";
-      response.on("data", (chunk) => (body += chunk)).on("end", () => done(response.statusCode === 200 && expects.test(body)));
+      response.on("data", (chunk) => (body += chunk)).on("end", () => done(fault(response, body, expects))).on("error", failed);
     });
-    request.on("timeout", () => request.destroy()).on("error", () => done(false));
+    request.on("timeout", () => request.destroy(new Error("timed out"))).on("error", failed);
   });
 }
 
-async function apply(host, wanted, { token, zone }) {
+/** Sends the changes that `changes` makes of the name's current records. */
+async function update({ name }, { token, zone }, changes) {
   const api = `https://api.cloudflare.com/client/v4/zones/${zone}/dns_records`;
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  const { result } = await json(`${api}?type=A&name=${host.name}`, { headers });
-  await json(`${api}/batch`, { method: "POST", headers, body: JSON.stringify(plan(host.name, result, wanted)) });
+  const { result } = await json(`${api}?type=A&name=${name}`, { headers });
+  await json(`${api}/batch`, { method: "POST", headers, body: JSON.stringify(changes(result)) });
+}
+
+/**
+ * Writes each record's TTL back as it is, so a token that cannot change DNS shows tonight and not when an address fails.
+ * Leaving the address out means that this can never undo a change someone makes at the same moment.
+ */
+export async function checkAccess(host, access) {
+  try {
+    await update(host, access, (records) => ({ patches: records.map(({ id, ttl }) => ({ id, ttl })) }));
+  } catch (error) {
+    throw new Error(`CLOUDFLARE_DNS_TOKEN could not update ${host.name}. ${error.message}`);
+  }
 }
 
 function table(rows, current) {
@@ -140,6 +163,7 @@ async function main(args) {
   const { CLOUDFLARE_DNS_TOKEN: token, CLOUDFLARE_ZONE_ID: zone } = process.env;
   const applying = args.includes("--apply");
   if (applying && (!token || !zone)) throw new Error("--apply needs CLOUDFLARE_DNS_TOKEN and CLOUDFLARE_ZONE_ID");
+  if (applying) for (const host of hosts) await checkAccess(host, { token, zone });
 
   const inUse = Object.fromEntries(await Promise.all(hosts.map(async ({ name }) => [name, await resolve(name)])));
   const current = [...new Set(Object.values(inUse).flat())];
@@ -162,12 +186,14 @@ async function main(args) {
       continue;
     }
     // Only addresses that answer for this name take part, so a restricted one can never be chosen.
-    const serving = new Set((await Promise.all(rows.map(async ({ address }) => (await serves(host, address)) && address))).filter(Boolean));
-    const wanted = choose(rows.filter(({ address }) => serving.has(address)), inUse[host.name]);
+    const problems = await Promise.all(rows.map(({ address }) => problem(host, address)));
+    rows.forEach(({ address }, i) => problems[i] && report(`${address} is left out: ${problems[i]}.`));
+    if (problems.every(Boolean)) throw new Error(`No address answered for ${host.name}, so DNS stays as it is.`);
+    const wanted = choose(rows.filter((_, i) => !problems[i]), inUse[host.name]);
     if (!wanted) report(`\`${host.name}\` stays on ${inUse[host.name].join(", ")}.`);
     else if (!applying) report(`\`${host.name}\` would move from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
     else {
-      await apply(host, wanted, { token, zone });
+      await update(host, { token, zone }, (records) => plan(host.name, records, wanted));
       report(`\`${host.name}\` moved from ${inUse[host.name].join(", ")} to ${wanted.join(", ")}.`);
     }
   }
