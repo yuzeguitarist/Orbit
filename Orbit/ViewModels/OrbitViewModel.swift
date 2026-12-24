@@ -264,11 +264,12 @@ final class OrbitViewModel: ObservableObject {
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        if isFullyExpanded {
-            if isInside { hoverByIndex(index) }
-        } else {
-            openingHover.update(index, isInside: isInside)
-        }
+        openingHover.update(index, isInside: isInside)
+        if isFullyExpanded, isInside { hoverByIndex(index) }
+    }
+
+    func pointerMoved() {
+        if isFullyExpanded { resolveOpeningHover() }
     }
 
     /// 快速甩到卡片上时，展开动画可能还没结束，松手前补上这次悬停。

@@ -96,10 +96,13 @@ struct OpeningHover {
         }
     }
 
+    /// Keeps the card until the pointer has travelled far enough. Near a screen edge the ring can open with a card
+    /// already under the pointer, which then never enters it again.
     mutating func take() -> Int? {
-        defer { index = nil }
         let location = pointer()
-        return hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel ? index : nil
+        guard hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel else { return nil }
+        defer { index = nil }
+        return index
     }
 }
 
