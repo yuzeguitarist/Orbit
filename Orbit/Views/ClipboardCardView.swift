@@ -31,7 +31,11 @@ struct ClipboardCardView: View {
     private var cardSize: CardSize { OrbitConfig.cardSize }
     private var contentWidth: CGFloat { cardSize.clipboardContentWidth }
     private var contentHeight: CGFloat { contentWidth * 0.86 }
-    private var textSize: CGFloat { cardSize.letterFontSize - 2 }
+    // The smallest cards keep readable type and show fewer words instead.
+    private var textSize: CGFloat { max(10, cardSize.letterFontSize - 2) }
+    private var detailSize: CGFloat { max(9, textSize - 1.5) }
+    /// What a two-line caption leaves for the icon above it.
+    private var iconHeight: CGFloat { contentHeight - detailSize * 2.5 - 3 }
 
     private var contentRotation: Double {
         OrbitConfig.lockRingItemsUpright ? -(orbitAngle + rotation) : 0
@@ -104,18 +108,18 @@ struct ClipboardCardView: View {
                 Image(nsImage: FileIcon.image(forPath: path))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(height: contentHeight * 0.5)
+                    .frame(height: iconHeight)
                 caption(item.subtitle ?? item.title, lines: 2)
                     .truncationMode(.middle)
             }
         } else if let link = item.link {
             VStack(spacing: 3) {
-                symbol("link", scale: 0.4)
+                symbol("link", size: iconHeight * 0.8)
                 // Break long hosts after a dot instead of inside a word.
                 caption(link.shortHost.replacing(".", with: ".\u{200B}"), lines: 2)
             }
         } else if item.itemTypeValue == .code, !item.codeLines.isEmpty {
-            CodeExcerpt(lines: Array(item.codeLines.prefix(4)), fontSize: textSize - 2)
+            CodeExcerpt(lines: Array(item.codeLines.prefix(4)), fontSize: detailSize)
                 .foregroundColor(primaryTextColor)
         } else if !item.snippet.isEmpty, item.itemTypeValue != .image, item.itemTypeValue != .color {
             Text(item.snippet)
@@ -124,22 +128,21 @@ struct ClipboardCardView: View {
                 .lineLimit(3)
                 .multilineTextAlignment(.center)
         } else {
-            symbol(fallbackSymbol, scale: 0.6)
+            symbol(fallbackSymbol, size: contentHeight * 0.6)
         }
     }
 
     private func caption(_ text: String, lines: Int) -> some View {
         Text(text)
-            .font(.system(size: textSize - 1.5, weight: .medium))
+            .font(.system(size: detailSize, weight: .medium))
             .foregroundColor(primaryTextColor)
             .lineLimit(lines)
-            .minimumScaleFactor(0.8)
             .multilineTextAlignment(.center)
     }
 
-    private func symbol(_ name: String, scale: CGFloat) -> some View {
+    private func symbol(_ name: String, size: CGFloat) -> some View {
         Image(systemName: name)
-            .font(.system(size: contentHeight * scale, weight: .light))
+            .font(.system(size: size, weight: .light))
             .foregroundColor(primaryTextColor.opacity(0.7))
     }
 
@@ -183,7 +186,8 @@ extension View {
 enum FileIcon {
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 64
+        // About 115 KB each once drawn. A full ring needs at most 18.
+        cache.countLimit = 32
         return cache
     }()
 

@@ -97,8 +97,24 @@ extension OrbitClipboardSummary {
         return Color(.sRGB, red: channel(24), green: channel(16), blue: channel(8), opacity: channel(0))
     }
 
-    var date: Date {
-        Date(timeIntervalSince1970: TimeInterval(timestamp))
+    /// Age in words. Seconds would be out of date as soon as they are read.
+    var age: String {
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        return (date > .now - 60 ? .now : date).formatted(.relative(presentation: .named))
+    }
+
+    /// Everything the card and the preview show together, for VoiceOver.
+    var spokenDescription: String {
+        let content: String
+        if let link {
+            content = String(link.absoluteString.prefix(200))
+        } else if color != nil || primaryFilePath != nil || itemTypeValue == .image || snippet.isEmpty {
+            content = [title, subtitle].compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+                .joined(separator: ", ")
+        } else {
+            content = snippet
+        }
+        return [content, appName, age].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var primaryFilePath: String? {

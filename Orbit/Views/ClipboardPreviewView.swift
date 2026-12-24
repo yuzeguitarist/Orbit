@@ -25,6 +25,7 @@ struct ClipboardPreviewView: View {
         .ringCenterGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .animation(.easeOut(duration: 0.12), value: item.uniqueId)
         .allowsHitTesting(false)
+        // The selected card already speaks all of this.
         .accessibilityHidden(true)
     }
 
@@ -35,8 +36,7 @@ struct ClipboardPreviewView: View {
                 .frame(width: fontSize + 2, height: fontSize + 2)
             Text(item.appName)
                 .lineLimit(1)
-            // Seconds would be out of date as soon as they are read.
-            Text(item.date > .now - 60 ? .now : item.date, format: .relative(presentation: .named))
+            Text(item.age)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .layoutPriority(1)

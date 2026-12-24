@@ -62,7 +62,7 @@ struct ClipboardRingView: View {
                     .onTapGesture(perform: choose)
                     .onHover { viewModel.hover(index, isInside: $0) }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(item.appName), \(item.snippet)")
+                    .accessibilityLabel(item.spokenDescription)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default, choose)
                     .accessibilityAddTraits(index == viewModel.selectedIndex ? .isSelected : [])
