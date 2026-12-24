@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { candidates, choose, plan, summarize } from "./addresses.mjs";
+
+const answer = (asn, total, colo = "HKG", statusCode = 200) => ({ probe: { asn }, result: { statusCode, timings: { total }, rawBody: `h=x\ncolo=${colo}\n` } });
+const everywhere = (telecom, unicom, mobile) => [
+  ...Array(3).fill(answer(4134, telecom, "SIN")), ...Array(3).fill(answer(4837, unicom, "LAX")), ...Array(2).fill(answer(9808, mobile)), ...Array(2).fill(answer(56041, mobile)),
+];
+const row = (address, score) => ({ address, score, usable: Number.isFinite(score) });
+
+test("candidates are Cloudflare addresses", () => {
+  for (const random of [() => 0, () => 0.999999, Math.random]) {
+    for (const address of candidates(40, random)) {
+      const [a, b, c, d] = address.split(".").map(Number);
+      assert.ok((a === 104 && b >= 16 && b <= 19) || (a === 172 && b === 64 && c >= 144 && c <= 155), address);
+      assert.ok(c >= 0 && c <= 255 && d >= 1 && d <= 254, address);
+    }
+  }
+});
+
+test("every carrier counts equally, and one that fails rules an address out", () => {
+  const good = summarize("a", everywhere(200, 560, 170));
+  assert.equal(good.score, 310);
+  assert.deepEqual(good.carriers.Telecom, { ms: 200, places: ["SIN"], good: 3, asked: 3 });
+  const oneFailure = everywhere(200, 560, 170);
+  oneFailure[0] = answer(4134, 0, "", undefined);
+  assert.equal(summarize("a", oneFailure).usable, false);
+  assert.equal(summarize("a", everywhere(200, 560, 170).filter(({ probe }) => probe.asn !== 4837)).usable, false);
+  assert.equal(summarize("a", []).score, Infinity);
+});
+
+test("addresses change only for a clear gain or when one in use fails", () => {
+  const current = ["a", "b"];
+  assert.equal(choose([row("a", 300), row("b", 310), row("c", 290), row("d", 280)], current), null);
+  assert.deepEqual(choose([row("a", 300), row("b", 700), row("c", 290), row("d", 280)], current), ["d", "c"]);
+  assert.deepEqual(choose([row("a", 300), row("b", Infinity), row("c", 900)], current), ["a", "c"]);
+  // An address in use that no longer serves the name is left out of the rows.
+  assert.deepEqual(choose([row("a", 300), row("c", 900)], current), ["a", "c"]);
+  assert.deepEqual(choose([row("a", 300), row("c", 310)], []), ["a", "c"]);
+  // With too few good results nothing is known well enough to act on.
+  assert.equal(choose([row("a", Infinity), row("c", 200)], current), null);
+  assert.equal(choose([], current), null);
+});
+
+test("records are changed in place, and only this name's", () => {
+  const name = "cn.test";
+  const records = [
+    { id: "1", type: "A", name, content: "a" }, { id: "2", type: "A", name, content: "b" },
+    { id: "3", type: "A", name: "deckclip.app", content: "z" }, { id: "4", type: "MX", name, content: "mail" },
+  ];
+  assert.deepEqual(plan(name, records, ["b", "c"]), { patches: [{ id: "1", content: "c", proxied: false }], posts: [], deletes: [] });
+  assert.deepEqual(plan(name, records.slice(1), ["c", "d"]), {
+    patches: [{ id: "2", content: "c", proxied: false }], posts: [{ type: "A", name, content: "d", ttl: 300, proxied: false }], deletes: [],
+  });
+  assert.deepEqual(plan(name, records, ["a"]), { patches: [], posts: [], deletes: [{ id: "2" }] });
+  assert.deepEqual(plan(name, records, ["a", "b"]), { patches: [], posts: [], deletes: [] });
+});

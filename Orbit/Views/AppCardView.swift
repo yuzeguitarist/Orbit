@@ -253,6 +253,7 @@ struct AppCardView: View {
     let animationProgress: Double
     let rotation: Double
     let orbitAngle: Double
+    let contentShift: CGFloat
 
     @Binding var dragState: CardDragState
     let dissolveProgress: Double
@@ -261,23 +262,11 @@ struct AppCardView: View {
     let windowBounds: CGRect
     let dragCoordinateSpaceName: String
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var cardSize: CardSize { OrbitConfig.cardSize }
     private var contentRotation: Double {
-        guard OrbitConfig.lockRingItemsUpright else { return 0 }
-        return -(orbitAngle + rotation)
-    }
-    private var letterYOffset: CGFloat {
-        guard OrbitConfig.lockRingItemsUpright else { return 0 }
-        switch cardSize {
-        case .small:
-            return 4
-        case .medium:
-            return 6
-        case .large:
-            return 8
-        case .extraLarge:
-            return 9
-        }
+        OrbitConfig.lockRingItemsUpright ? -(orbitAngle + rotation) : 0
     }
     private var usesLiquidGlass: Bool {
         guard OrbitConfig.cardMaterial == .liquidGlass else { return false }
@@ -311,12 +300,13 @@ struct AppCardView: View {
                 if let letter = app.firstLetter {
                     Text(String(letter))
                         .font(.system(size: cardSize.letterFontSize, weight: .semibold))
-                        .foregroundColor(Color(white: 0.5))
+                        .foregroundColor(OrbitConfig.cardMarkerColor(isDark: OrbitConfig.isDarkCard(in: colorScheme)))
                         .rotationEffect(.degrees(contentRotation))
-                        .offset(y: letterYOffset)
+                        .offset(y: OrbitConfig.lockRingItemsUpright ? cardSize.uprightLetterOffset : 0)
                 }
             }
-            .offset(x: cardSize.iconOffsetX, y: cardSize.iconOffsetY)
+            .offset(x: cardSize.iconOffsetX + contentShift, y: cardSize.iconOffsetY)
+            .animation(OrbitConfig.selectionAnimation, value: contentShift)
         }
     }
 }
@@ -338,6 +328,8 @@ struct ArcLayout {
     let cardRotation: Double
     /// Z轴层级 - 像楼梯一样，后面的在上面
     let zIndex: Double
+    /// 卡片中心到未被相邻卡片盖住部分的中心的距离，让内容落在看得见的区域
+    let contentShift: CGFloat
 
     init(index: Int, totalCount: Int, selectedIndex: Int, animationProgress: Double) {
         self.index = index
@@ -379,6 +371,18 @@ struct ArcLayout {
             // 让前面的卡片压住后面的卡片
             zIndex = Double(totalCount - index)
         }
+
+        let half = OrbitConfig.cardSize.halfWidthAtCenter
+        let enlarged = half * OrbitConfig.selectedCardScale
+        let spacing = 2 * radius * CGFloat(sin(anglePerCard / 2 * .pi / 180))
+        var visible = -half...half
+        if index != selectedIndex {
+            // 前一张卡片盖住左侧，紧随其后的选中卡片盖住右侧
+            let left = index == 0 ? -half : (index - 1 == selectedIndex ? enlarged : half) - spacing
+            let right = index + 1 == selectedIndex ? spacing - enlarged : half
+            visible = max(-half, left)...min(half, right)
+        }
+        contentShift = (visible.lowerBound + visible.upperBound) / 2
     }
 
     /// 计算卡片在窗口中的实际位置

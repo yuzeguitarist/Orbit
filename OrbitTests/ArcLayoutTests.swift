@@ -78,4 +78,46 @@ struct ArcLayoutTests {
         #expect(ArcLayout.windowSize(forAppCount: 11) == emptyWindowSize)
         #expect(ArcLayout.windowSize(forAppCount: 12) > emptyWindowSize)
     }
+
+    @Test func shiftedContentIsCentredOnTheUncoveredPartOfTheCard() {
+        let half = OrbitConfig.cardSize.halfWidthAtCenter
+        for (offset, step) in spacingByCount.enumerated() {
+            let count = offset + 1
+            for index in 0..<count {
+                let layout = ArcLayout(index: index, totalCount: count, selectedIndex: -1, animationProgress: 1)
+                guard index > 0 else {
+                    #expect(layout.contentShift == 0)
+                    continue
+                }
+                let previousEdge = half - 2 * layout.radius * CGFloat(sin(step / 2 * .pi / 180))
+                let expected = previousEdge > -half ? (previousEdge + half) / 2 : 0
+                #expect(abs(layout.contentShift - expected) < positionTolerance)
+                // The selected card lies on top, so nothing covers it.
+                #expect(ArcLayout(index: index, totalCount: count, selectedIndex: index, animationProgress: 1).contentShift == 0)
+            }
+        }
+    }
+
+    @Test func contentMakesRoomForTheSelectedNeighbour() {
+        let half = OrbitConfig.cardSize.halfWidthAtCenter
+        let enlarged = half * OrbitConfig.selectedCardScale
+        let count = 9
+        func shift(_ index: Int, selected: Int) -> CGFloat {
+            ArcLayout(index: index, totalCount: count, selectedIndex: selected, animationProgress: 1).contentShift
+        }
+        let radius = ArcLayout(index: 0, totalCount: count, selectedIndex: -1, animationProgress: 1).radius
+        let spacing = 2 * radius * CGFloat(sin(spacingByCount[count - 1] / 2 * .pi / 180))
+        for selected in 0..<count {
+            #expect(shift(selected, selected: selected) == 0)
+            if selected > 0 {
+                // Covered on the right by the selected card, and on the left by its own predecessor.
+                let left = selected == 1 ? -half : half - spacing
+                #expect(abs(shift(selected - 1, selected: selected) - (left + spacing - enlarged) / 2) < positionTolerance)
+                #expect(shift(selected - 1, selected: selected) < shift(selected - 1, selected: -1))
+            }
+            if selected + 1 < count {
+                #expect(abs(shift(selected + 1, selected: selected) - (enlarged - spacing + half) / 2) < positionTolerance)
+            }
+        }
+    }
 }

@@ -54,6 +54,7 @@ struct OrbitRingView: View {
                         animationProgress: progress,
                         rotation: layout.cardRotation,
                         orbitAngle: layout.orbitAngle,
+                        contentShift: layout.contentShift,
                         dragState: Binding(
                             get: { viewModel.getCardDragState(pid: pid) },
                             set: { viewModel.updateCardDragState(pid: pid, state: $0) }
@@ -69,12 +70,7 @@ struct OrbitRingView: View {
                     .offset(dragState.offset)
                     .zIndex(dragState == .idle ? layout.zIndex : 1500)
                     .onTapGesture(perform: choose)
-                    .onHover { isHovering in
-                        // 只有在非拖拽状态下才响应悬停
-                        guard isHovering, viewModel.isFullyExpanded, viewModel.selectedIndex != appIndex else { return }
-                        viewModel.hoverByIndex(appIndex)
-                        if viewModel.selectedIndex == appIndex { playHoverFeedback() }
-                    }
+                    .onHover { viewModel.hover(appIndex, isInside: $0) }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default, choose)
@@ -115,7 +111,7 @@ struct OrbitRingView: View {
                 cardsLayer
 
                 // 中心应用名称（仅当无拖拽且无文件拖拽时显示）
-                if viewModel.isFullyExpanded,
+                if viewModel.isExpanding || viewModel.isFullyExpanded,
                    !viewModel.isVortexVisible,
                    viewModel.airDropIndicatorState == .hidden
                 {
@@ -131,6 +127,7 @@ struct OrbitRingView: View {
 
     @ViewBuilder
     private var centerLabel: some View {
+        let fontSize = OrbitConfig.cardSize.previewFontSize + 0.5
         if viewModel.selectedApp != nil || viewModel.pageCount > 1 || viewModel.apps.isEmpty {
             VStack(spacing: 5) {
                 if let app = viewModel.selectedApp {
@@ -140,8 +137,8 @@ struct OrbitRingView: View {
                         .accessibilityIdentifier("orbit.selectedAppName")
                 } else if viewModel.apps.isEmpty {
                     Text("ring.no_apps")
-                    Text("settings.trigger.shift_toggle_hint")
-                        .font(.caption)
+                    Text("ring.open_clipboard")
+                        .font(.system(size: fontSize - 2))
                         .foregroundStyle(.secondary)
                 }
                 if viewModel.pageCount > 1 {
@@ -157,19 +154,19 @@ struct OrbitRingView: View {
                         }
                         .accessibilityLabel("ring.next_page")
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: fontSize - 1, weight: .medium))
                     .buttonStyle(.plain)
                 }
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: fontSize, weight: .medium))
             .foregroundStyle(.primary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .ringCenterGlass()
-            .frame(maxWidth: OrbitConfig.cardSize == .small ? 134 : 162)
-            .transition(.opacity)
+            .frame(maxWidth: OrbitConfig.cardSize.innerRadius * 1.55)
+            .transition(.opacity.animation(.easeOut(duration: 0.12)))
         }
     }
 }

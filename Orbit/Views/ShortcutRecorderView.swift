@@ -13,7 +13,8 @@ struct ShortcutRecorderView: View {
                 Text("settings.trigger.shortcut")
                 Spacer()
                 Text(shortcut?.displayString ?? NSLocalizedString("settings.trigger.shortcut.none", comment: ""))
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(.body, design: shortcut == nil ? .default : .monospaced))
+                    .foregroundStyle(shortcut == nil ? .secondary : .primary)
                     .accessibilityIdentifier("settings.trigger.shortcut.value")
                 Button(isRecording ? "settings.trigger.shortcut.recording" : "settings.trigger.shortcut.record") {
                     if isRecording {

@@ -32,14 +32,9 @@ struct WelcomeView: View {
                     SettingsWindowController.shared.show()
                 }) {
                     Text("welcome.start")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(Color(NSColor.windowBackgroundColor)) // Inverted text color
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                        .background(Color.primary) // Inverted background
-                        .cornerRadius(20)
                 }
-                .buttonStyle(.plain) // Standard plain style for custom button look
+                .buttonStyle(PillButtonStyle())
+                .keyboardShortcut(.defaultAction)
                 .shadow(color: .black.opacity(0.1), radius: 5, x: 0, y: 2)
             }
             .opacity(isAnimating ? 1 : 0)
@@ -70,6 +65,37 @@ struct WelcomeView: View {
                     .frame(width: 128, height: 128)
             }
         }
+    }
+}
+
+/// The one prominent button in Orbit's black, white and gray. It looks the same whether or not its window is active.
+struct PillButtonStyle: ButtonStyle {
+    enum Size {
+        case regular
+        case compact
+    }
+
+    var size = Size.regular
+
+    func makeBody(configuration: Configuration) -> some View {
+        PillButtonBody(configuration: configuration, size: size)
+    }
+}
+
+private struct PillButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let size: PillButtonStyle.Size
+    @State private var isHovering = false
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: size == .regular ? 14 : 12, weight: .semibold))
+            .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+            .padding(.horizontal, size == .regular ? 24 : 15)
+            .padding(.vertical, size == .regular ? 10 : 6)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.65 : isHovering ? 0.85 : 1), in: Capsule())
+            .contentShape(Capsule())
+            .onHover { isHovering = $0 }
     }
 }
 

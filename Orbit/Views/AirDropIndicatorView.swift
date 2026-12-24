@@ -14,13 +14,27 @@ struct AirDropIndicatorView: View {
     var collapse: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// SF Symbols has no AirDrop symbol. The system's sharing service provides the real icon.
+    @ViewBuilder
+    private var airDropIcon: some View {
+        if let image = NSSharingService(named: .sendViaAirDrop)?.image {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        } else {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 36))
+        }
+    }
+
     var body: some View {
         ZStack {
             if state == .airdrop {
                 VStack(spacing: 10) {
-                    Image(systemName: "airdrop")
-                        .font(.system(size: 48, weight: .regular))
-                        .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
+                    airDropIcon
+                        .frame(width: 52, height: 52)
+                        // Symbol effects draw through Metal and add about 110 MB to the peak footprint.
+                        .phaseAnimator(reduceMotion ? [1] : [1, 0.45]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.8) }
                         .frame(width: 92, height: 92)
                         .ringCenterGlass(in: Circle())
                     Text("ring.drop_share")

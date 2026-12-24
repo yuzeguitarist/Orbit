@@ -1,0 +1,41 @@
+name: China addresses
+
+# Moves orbit-update-proxy-cn.deckclip.app to faster Cloudflare addresses when there are any.
+on:
+  schedule:
+    # 21:17 in Beijing, when lines there are busiest.
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Update DNS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: china-addresses
+
+jobs:
+  addresses:
+    name: Measure and update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Measure from mainland China
+        working-directory: workers/update-proxy
+        env:
+          CLOUDFLARE_DNS_TOKEN: ${{ secrets.CLOUDFLARE_DNS_TOKEN }}
+          CLOUDFLARE_ZONE_ID: 279f8bc0418c0a929508952157ea15ee
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          if [ "$APPLY" = true ] && [ -z "$CLOUDFLARE_DNS_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_DNS_TOKEN is not set, so DNS stays as it is."
+            APPLY=false
+          fi
+          if [ "$APPLY" = true ]; then node addresses.mjs --apply; else node addresses.mjs; fi

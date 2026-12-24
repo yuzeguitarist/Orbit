@@ -37,14 +37,7 @@ struct OrbitCardView<Content: View>: View {
     private var edgeInset: CGFloat { max(35, cardWidth * 0.25) }
 
     private var isDarkCard: Bool {
-        switch OrbitConfig.cardMaterial {
-        case .white:
-            return false
-        case .black:
-            return true
-        case .system, .liquidGlass:
-            return colorScheme == .dark
-        }
+        OrbitConfig.isDarkCard(in: colorScheme)
     }
 
     private var cardBackgroundColor: Color {
@@ -139,7 +132,7 @@ struct OrbitCardView<Content: View>: View {
     }
 
     private var dragScale: CGFloat {
-        guard !reduceMotion, dragState != .idle else { return isSelected ? 1.1 : 1 }
+        guard !reduceMotion, dragState != .idle else { return isSelected ? OrbitConfig.selectedCardScale : 1 }
         let distance = distanceToCenter(with: dragState.offset)
         // Even the largest card should leave the mouth visible around its edges.
         let minimum = min(0.39, 54 / cardWidth)
@@ -155,7 +148,7 @@ struct OrbitCardView<Content: View>: View {
             cardSurface(cardShape: cardShape)
 
             cardShape
-                .stroke(cardBorderColor, lineWidth: isSelected ? 2.0 : 0.8)
+                .stroke(cardBorderColor, lineWidth: isSelected ? 1.5 : 0.8)
                 .shadow(color: (isSelected && isDarkCard) ? Color.white.opacity(0.25) : .clear, radius: 10, x: 0, y: 0)
 
             content
@@ -177,7 +170,7 @@ struct OrbitCardView<Content: View>: View {
             captureRadius: vortexActive && dragState != .idle ? dropActivationRadius : 0,
             reduceMotion: reduceMotion
         ))
-        .animation(.spring(response: 0.15, dampingFraction: 0.8), value: isSelected)
+        .animation(OrbitConfig.selectionAnimation, value: isSelected)
         .gesture(dragGesture)
         .onDisappear { resetDragTracking() }
     }

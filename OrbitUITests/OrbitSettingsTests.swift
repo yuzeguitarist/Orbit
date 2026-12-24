@@ -77,14 +77,14 @@ final class OrbitSettingsTests: OrbitUITestCase {
         let feedback = app.descendants(matching: .any)["settings.hover_feedback"]
         XCTAssertTrue(feedback.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["settings.hide_menu_icon"].exists)
-        XCTAssertEqual(feedback.value as? NSNumber, 0)
-        feedback.click()
         XCTAssertEqual(feedback.value as? NSNumber, 1)
+        feedback.click()
+        XCTAssertEqual(feedback.value as? NSNumber, 0)
         relaunch()
         XCTAssertTrue(scroll.waitForExistence(timeout: 5))
         scroll.scroll(byDeltaX: 0, deltaY: -scroll.frame.height)
         XCTAssertTrue(feedback.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertEqual(feedback.value as? NSNumber, 1)
+        XCTAssertEqual(feedback.value as? NSNumber, 0)
     }
 
     func testDisabledTriggerDisablesGestureControls() {

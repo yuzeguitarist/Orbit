@@ -178,6 +178,41 @@ enum CardSize: String, CaseIterable {
         }
     }
 
+    /// 卡片中线处的半宽（两侧各向内倾斜 10 度）
+    var halfWidthAtCenter: CGFloat {
+        cardWidth / 2 - cardHeight / 2 * tan(10 * .pi / 180)
+    }
+
+    /// 选中卡片放大后，圆环中央仍然空着的半径
+    var innerRadius: CGFloat {
+        orbitRadius - cardHeight / 2 * OrbitConfig.selectedCardScale
+    }
+
+    /// 剪贴板卡片内容的宽度。九张卡片相互层叠后，每张露出的宽度约为半径的 0.45 倍。
+    var clipboardContentWidth: CGFloat {
+        orbitRadius * 0.35
+    }
+
+    /// 圆环中央剪贴板预览的字号
+    var previewFontSize: CGFloat {
+        switch self {
+        case .small: return 11
+        case .medium: return 12.5
+        case .large: return 14
+        case .extraLarge: return 15
+        }
+    }
+
+    /// 内容保持朝上时，字母旋转后仍与图标留出间距
+    var uprightLetterOffset: CGFloat {
+        switch self {
+        case .small: return 4
+        case .medium: return 6
+        case .large: return 8
+        case .extraLarge: return 9
+        }
+    }
+
     /// 图标偏移量 X
     var iconOffsetX: CGFloat {
         return 0
@@ -233,6 +268,8 @@ struct OrbitConfig {
         static let clipboardRingUsesLiquidGlass = "orbit.clipboardRingUsesLiquidGlass"
         static let ringAnimationSpeed = "orbit.ringAnimationSpeed"
         static let hoverFeedback = "orbit.hoverFeedback"
+        static let checksForUpdates = "orbit.checksForUpdates"
+        static let lastUpdateCheck = "orbit.lastUpdateCheck"
     }
 
     /// 长按触发阈值（毫秒）
@@ -385,6 +422,23 @@ struct OrbitConfig {
         set {
             defaults.set(newValue.rawValue, forKey: "orbit.cardMaterial")
         }
+    }
+
+    static let selectedCardScale: CGFloat = 1.1
+    static let selectionAnimation = Animation.spring(response: 0.15, dampingFraction: 0.8)
+
+    static func isDarkCard(in colorScheme: ColorScheme) -> Bool {
+        switch cardMaterial {
+        case .white: return false
+        case .black: return true
+        case .system, .liquidGlass: return colorScheme == .dark
+        }
+    }
+
+    /// 卡片上的首字母与数字。玻璃背后的颜色不可控，需要更高的对比度。
+    static func cardMarkerColor(isDark: Bool) -> Color {
+        if cardMaterial == .liquidGlass { return Color(white: isDark ? 0.82 : 0.3) }
+        return Color(white: isDark ? 0.64 : 0.46)
     }
 
     // MARK: - UI 布局配置

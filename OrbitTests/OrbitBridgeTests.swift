@@ -164,7 +164,7 @@ struct OrbitBridgeTests {
             let model = ClipboardRingViewModel(bridgeClient: bridge)
             model.loadItemsForRing()
             try await waitUntil { model.loadState != .loading }
-            #expect(model.loadState == .failed(OrbitBridgeError.unauthorized.localizedDescription))
+            #expect(model.loadState == .failed(OrbitBridgeError.unauthorized.localizedDescription, recovery: .retry))
             #expect(!model.canCommitOnRelease)
             await #expect(throws: OrbitBridgeError.unauthorized) { try await bridge.deleteItems(["a"]) }
             #expect(DeckStub.requests.map { $0.url?.path } == ["/orbit/recent", "/orbit/delete"])
@@ -182,7 +182,7 @@ struct OrbitBridgeTests {
             #expect(model.canCommitOnRelease)
             model.loadItemsForRing()
             try await waitUntil { model.loadState != .loading }
-            #expect(model.loadState == .failed(OrbitBridgeError.incompatibleVersion.localizedDescription))
+            #expect(model.loadState == .failed(OrbitBridgeError.incompatibleVersion.localizedDescription, recovery: .updateDeck))
             #expect(model.items.isEmpty)
             #expect(!model.canCommitOnRelease)
             model.selectByNumber(1)
@@ -463,6 +463,52 @@ struct OrbitBridgeTests {
             #expect(model.airDropIndicatorState == .hidden)
             #expect(!model.canCommitOnRelease)
             #expect(DeckStub.requests.count == 1)
+        }
+    }
+
+    @Test func aStoppedDeckIsRetriedOnlyWhileItIsLaunching() async throws {
+        try await withBridge([.offline, .offline, .offline, .offline, Self.recent]) { bridge, _ in
+            let model = ClipboardRingViewModel(bridgeClient: bridge, deckStatus: { .notRunning })
+            model.activatePresentation()
+            #expect(!model.recover())
+            model.loadItemsForRing()
+            try await waitUntil { model.loadState != .loading }
+            let message = try #require(DeckRecovery.openDeck.message)
+            #expect(model.loadState == .failed(message, recovery: .openDeck))
+            #expect(DeckStub.requests.count == 2)
+            // The same call that recover() makes after opening Deck.
+            model.loadItemsForRing(launchTimeout: .seconds(3))
+            try await waitUntil { model.loadState == .loaded }
+            #expect(model.items.count == 2)
+            #expect(DeckStub.requests.count == 5)
+            model.resetState()
+        }
+    }
+
+    @Test func retryingAFailedReadLoadsTheRing() async throws {
+        try await withBridge([.http(401, "Authentication required"), Self.recent]) { bridge, _ in
+            let model = ClipboardRingViewModel(bridgeClient: bridge)
+            model.activatePresentation()
+            model.loadItemsForRing()
+            try await waitUntil { model.loadState != .loading }
+            #expect(model.recover())
+            try await waitUntil { model.loadState == .loaded }
+            #expect(!model.recover())
+            #expect(DeckStub.requests.count == 2)
+            model.resetState()
+        }
+    }
+
+    @Test func unreadablePreviewsAreLeftOutAndReleasedWithTheItems() async throws {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        let valid = Self.second.replacingOccurrences(of: "YWJj", with: png).replacingOccurrences(of: #""b""#, with: #""c""#)
+        try await withBridge([.http(200, "[\(Self.second),\(valid)]", version: "2")]) { bridge, _ in
+            let model = ClipboardRingViewModel(bridgeClient: bridge)
+            model.loadItemsForRing()
+            try await waitUntil { model.loadState == .loaded }
+            #expect(Set(model.thumbnails.keys) == ["c"])
+            model.resetState()
+            #expect(model.thumbnails.isEmpty)
         }
     }
 }

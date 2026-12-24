@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -25,6 +26,7 @@ struct OrbitApp: App {
 /// 应用代理 - 菜单栏应用
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
+    private var updateObserver: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -51,6 +53,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         setupStatusItem()
         HotKeyService.shared.startListening(promptForPermission: true)
+        // A menu bar app has no other place to say that an update is waiting.
+        updateObserver = UpdateService.shared.$state
+            .filter { $0 != .checking }
+            .map { $0.release != nil }
+            .removeDuplicates()
+            .sink { [weak self] in self?.statusItem?.button?.image = Self.statusImage(showsUpdate: $0) }
+        UpdateService.shared.startAutomaticChecks()
 
         // Check for Welcome View
         // Use a short delay to ensure app is fully ready
@@ -78,24 +87,36 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.isVisible = true
 
         if let button = statusItem?.button {
-            let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
-                let center = NSPoint(x: rect.midX, y: rect.midY)
-                NSColor.black.setStroke()
-                for (start, end) in [(55, 125), (140, 400)] {
-                    let arc = NSBezierPath()
-                    arc.appendArc(withCenter: center, radius: 6, startAngle: CGFloat(start), endAngle: CGFloat(end))
-                    arc.lineWidth = 4
-                    arc.stroke()
-                }
-                return true
-            }
-            image.isTemplate = true
-            image.accessibilityDescription = "Orbit"
-            button.image = image
+            button.image = Self.statusImage(showsUpdate: false)
             button.action = #selector(showMenu)
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+    }
+
+    private static func statusImage(showsUpdate: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            NSColor.black.setStroke()
+            for (start, end) in [(55, 125), (140, 400)] {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: center, radius: 6, startAngle: CGFloat(start), endAngle: CGFloat(end))
+                arc.lineWidth = 4
+                arc.stroke()
+            }
+            if showsUpdate {
+                let dot = NSRect(x: rect.maxX - 5.5, y: rect.maxY - 5.5, width: 5.5, height: 5.5)
+                NSGraphicsContext.current?.compositingOperation = .clear
+                NSBezierPath(ovalIn: dot.insetBy(dx: -1.25, dy: -1.25)).fill()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: dot).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Orbit"
+        return image
     }
 
     @objc private func showMenu() {
@@ -138,6 +159,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(openSettings),
             keyEquivalent: ","
         ))
+        let release = UpdateService.shared.availableRelease
+        menu.addItem(NSMenuItem(
+            title: release.map { String(format: NSLocalizedString("menu.update.install", comment: ""), $0.version) }
+                ?? NSLocalizedString("menu.update.check", comment: ""),
+            action: release == nil ? #selector(checkForUpdates) : #selector(installUpdate),
+            keyEquivalent: ""
+        ))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(
             title: NSLocalizedString("menu.quit", comment: ""),
@@ -158,6 +186,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         SettingsWindowController.shared.show()
+    }
+
+    @objc private func checkForUpdates() {
+        SettingsWindowController.shared.show()
+        Task { await UpdateService.shared.check() }
+    }
+
+    @objc private func installUpdate() {
+        // Settings shows the progress, and what to do if it fails.
+        SettingsWindowController.shared.show()
+        Task { await UpdateService.shared.install() }
     }
 
     @objc private func quitApp() {
@@ -200,7 +239,7 @@ final class SettingsWindowController: NSWindowController {
         let settingsView = SettingsView()
         let hostingView = NSHostingView(rootView: settingsView)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 700),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 720),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -235,31 +274,16 @@ struct SettingsView: View {
     @State private var lockRingItemsUpright: Bool = OrbitConfig.lockRingItemsUpright
     @State private var clipboardRingUsesLiquidGlass: Bool = OrbitConfig.clipboardRingUsesLiquidGlass
     @State private var ringAnimationSpeed: Double = OrbitConfig.ringAnimationSpeed
-    @ObservedObject private var hotKeyService = HotKeyService.shared
-    @AppStorage(OrbitConfig.DefaultsKey.hoverFeedback, store: OrbitConfig.defaults) private var hoverFeedback = false
+    @AppStorage(OrbitConfig.DefaultsKey.checksForUpdates, store: OrbitConfig.defaults) private var checksForUpdates = true
+    @AppStorage(OrbitConfig.DefaultsKey.hoverFeedback, store: OrbitConfig.defaults) private var hoverFeedback = true
     @State private var launchAtLoginEnabled = false
     @State private var isLaunchAtLoginSupported = LaunchAtLoginManager.isSupported
 
     var body: some View {
-        let hasPermission = hotKeyService.hasPermission
         Form {
-            Section {
-                HStack {
-                    Image(systemName: hasPermission ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundColor(hasPermission ? .green : .orange)
-                    Text(hasPermission ? "settings.permission.granted" : "settings.permission.required")
-                    Spacer()
-                    if !hasPermission {
-                        Button("settings.permission.authorize") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                    }
-                }
-            }
+            SettingsStatusSection()
 
-            Section("settings.section.trigger") {
+            Section {
                 Picker("settings.trigger.modifier", selection: $triggerModifier) {
                     ForEach(TriggerModifier.allCases) { modifier in
                         Text(modifier.localizedName).tag(modifier)
@@ -277,24 +301,13 @@ struct SettingsView: View {
                     OrbitConfig.modifierTriggerMode = newValue
                 }
                 if modifierTriggerMode == .doubleTapAndHold {
-                    Text("settings.trigger.double_tap_hint")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    SettingsHint("settings.trigger.double_tap_hint")
                 }
-                Text("settings.trigger.shift_toggle_hint")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
 
-                HStack {
-                    Text("settings.trigger.threshold")
-                    Slider(value: $longPressThreshold, in: 100 ... 300, step: 10)
-                    Text(String(
-                        format: NSLocalizedString("settings.long_press_value", comment: ""),
-                        Int(longPressThreshold)
-                    ))
-                        .frame(width: 55)
-                        .monospacedDigit()
-                }
+                SettingsSlider(
+                    title: "settings.trigger.threshold", value: $longPressThreshold, range: 100 ... 300, step: 10,
+                    valueText: String(format: NSLocalizedString("settings.long_press_value", comment: ""), Int(longPressThreshold))
+                )
                 .disabled(triggerModifier == .disabled)
                 .opacity(triggerModifier == .disabled ? 0.5 : 1)
                 .onChange(of: longPressThreshold) { _, newValue in
@@ -321,6 +334,10 @@ struct SettingsView: View {
                     .onChange(of: customShortcut) { _, newValue in
                         OrbitConfig.customShortcut = newValue
                     }
+            } header: {
+                Text("settings.section.trigger")
+            } footer: {
+                SettingsHint("settings.trigger.shift_toggle_hint")
             }
 
             AppListSettingsView()
@@ -344,9 +361,8 @@ struct SettingsView: View {
                     OrbitConfig.cardMaterial = newValue
                 }
 
-                if OrbitConfig.isLiquidGlassAvailable {
+                if cardMaterial == .liquidGlass {
                     Toggle("settings.clipboard_liquid_glass", isOn: $clipboardRingUsesLiquidGlass)
-                        .disabled(cardMaterial != .liquidGlass)
                         .onChange(of: clipboardRingUsesLiquidGlass) { _, newValue in
                             OrbitConfig.clipboardRingUsesLiquidGlass = newValue
                         }
@@ -362,21 +378,18 @@ struct SettingsView: View {
                         OrbitConfig.lockRingItemsUpright = newValue
                     }
 
-                Toggle("settings.hover_feedback", isOn: $hoverFeedback)
-                    .accessibilityIdentifier("settings.hover_feedback")
-
-                HStack {
-                    Text("settings.ring_animation_speed")
-                    Slider(value: $ringAnimationSpeed, in: 0.5 ... 2.0, step: 0.1)
-                    Text(String(
-                        format: NSLocalizedString("settings.ring_animation_speed_value", comment: ""),
-                        ringAnimationSpeed
-                    ))
-                        .frame(width: 50)
-                        .monospacedDigit()
-                }
+                SettingsSlider(
+                    title: "settings.ring_animation_speed", value: $ringAnimationSpeed, range: 0.5 ... 2.0, step: 0.1,
+                    valueText: String(format: NSLocalizedString("settings.ring_animation_speed_value", comment: ""), ringAnimationSpeed)
+                )
                 .onChange(of: ringAnimationSpeed) { _, newValue in
                     OrbitConfig.ringAnimationSpeed = newValue
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("settings.hover_feedback", isOn: $hoverFeedback)
+                        .accessibilityIdentifier("settings.hover_feedback")
+                    SettingsHint("settings.hover_feedback_hint")
                 }
             }
 
@@ -398,25 +411,30 @@ struct SettingsView: View {
                     Text("settings.launch_at_login.unsupported")
                         .foregroundColor(.secondary)
                 }
+                Toggle("settings.update.automatic", isOn: $checksForUpdates)
+                    .accessibilityIdentifier("settings.update.automatic")
             }
 
             Section("settings.section.usage") {
-                Text(usageLine1)
-                Text("settings.usage.line2")
-                Text("settings.usage.line3")
-                if customShortcut?.modifiers.isEmpty == true {
-                    Text("settings.usage.function")
-                } else {
-                    Text("settings.usage.line4")
+                VStack(alignment: .leading, spacing: 9) {
+                    Label(usageLine1, systemImage: "command")
+                    Label("settings.usage.line2", systemImage: "arrow.left.arrow.right")
+                    Label("settings.usage.scroll", systemImage: "computermouse")
+                    Label("settings.usage.line3", systemImage: "keyboard")
+                    if customShortcut?.modifiers.isEmpty == true {
+                        Label("settings.usage.function", systemImage: "fn")
+                    } else {
+                        Label("settings.usage.line4", systemImage: "hand.raised")
+                    }
+                    Label("settings.usage.clipboard", systemImage: "doc.on.clipboard")
+                    Label("settings.usage.cancel", systemImage: "escape")
                 }
-                Text("settings.usage.clipboard")
-                Text("settings.usage.cancel")
+                .labelStyle(SettingsGuideLabelStyle())
+                .padding(.vertical, 4)
             }
-            .foregroundColor(.secondary)
-            .font(.callout)
         }
         .formStyle(.grouped)
-        .frame(width: 470, height: 690)
+        .frame(width: 480, height: 720)
         .onAppear {
             longPressThreshold = OrbitConfig.longPressThreshold
             triggerModifier = OrbitConfig.triggerModifier
@@ -442,5 +460,57 @@ struct SettingsView: View {
             shortcutKey: "settings.usage.line1.custom",
             disabledKey: "settings.usage.line1.disabled"
         )
+    }
+}
+
+struct SettingsHint: View {
+    let text: LocalizedStringKey
+
+    init(_ text: LocalizedStringKey) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Every slider starts and ends at the same place, whatever its title and value say.
+private struct SettingsSlider: View {
+    let title: LocalizedStringKey
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let valueText: String
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Slider(value: $value, in: range, step: step) { Text(title) }
+                    .labelsHidden()
+                    .frame(width: 150)
+                Text(valueText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .frame(width: 60, alignment: .trailing)
+            }
+        }
+    }
+}
+
+private struct SettingsGuideLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            configuration.icon
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            configuration.title
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
     }
 }

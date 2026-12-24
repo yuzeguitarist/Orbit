@@ -73,6 +73,36 @@ enum CardDragState: Equatable {
     }
 }
 
+/// Cards sweep under the pointer while a ring opens, so hovering selects nothing until they settle.
+/// Remember the card the pointer ended up on, and use it only if the pointer actually travelled there.
+struct OpeningHover {
+    static let minimumTravel: CGFloat = 24
+
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
+    private var origin: CGPoint = .zero
+    private var index: Int?
+
+    /// Starts over when a ring opens and when the keyboard selects a card.
+    mutating func reset() {
+        origin = pointer()
+        index = nil
+    }
+
+    mutating func update(_ index: Int, isInside: Bool) {
+        if isInside {
+            self.index = index
+        } else if self.index == index {
+            self.index = nil
+        }
+    }
+
+    mutating func take() -> Int? {
+        defer { index = nil }
+        let location = pointer()
+        return hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel ? index : nil
+    }
+}
+
 /// 文件拖拽状态
 struct FileDragState: Equatable {
     static let idle = FileDragState(urls: [])
