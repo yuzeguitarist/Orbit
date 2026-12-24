@@ -57,6 +57,7 @@ final class OrbitViewModel: ObservableObject {
         didSet { if airDropIndicatorState != .vortex { trashPromptShown = false } }
     }
     var trashPromptShown = false
+    var openingHover = OpeningHover()
 
     /// AirDrop 转旋涡的计时器
     private let dropTimer = CenterDropTimer()
@@ -176,6 +177,7 @@ final class OrbitViewModel: ObservableObject {
             guard self.animationSequenceId == animationSequenceId else { return }
             self.isExpanding = false
             self.isFullyExpanded = true
+            self.resolveOpeningHover()
         }
     }
 
@@ -250,12 +252,27 @@ final class OrbitViewModel: ObservableObject {
     func selectByIndex(_ index: Int) {
         guard apps.indices.contains(index), !isVortexVisible else { return }
         requiresExplicitSelection = false
+        openingHover.reset()
         selectedIndex = index
     }
 
     func hoverByIndex(_ index: Int) {
-        guard !isVortexVisible, !requiresExplicitSelection, visibleApps.indices.contains(index) else { return }
+        guard !isVortexVisible, !requiresExplicitSelection, visibleApps.indices.contains(index), selectedIndex != index else { return }
         selectedIndex = index
+        Haptics.play(.selection)
+    }
+
+    func hover(_ index: Int, isInside: Bool) {
+        if isFullyExpanded {
+            if isInside { hoverByIndex(index) }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
+    }
+
+    /// 快速甩到卡片上时，展开动画可能还没结束，松手前补上这次悬停。
+    func resolveOpeningHover() {
+        if let index = openingHover.take() { hoverByIndex(index) }
     }
 
     /// 通过首字母选择
@@ -394,6 +411,9 @@ final class OrbitViewModel: ObservableObject {
         withTransaction(transaction) {
             cardDragStates[pid] = state == .idle ? nil : state
         }
+        if case .nearVortex = state {
+            if case .nearVortex = current {} else { Haptics.play(.threshold) }
+        }
 
         if state.isReleasedInVortex {
             // A confirmed drop owns the quit request, even if the modifier is released during animation.
@@ -401,6 +421,7 @@ final class OrbitViewModel: ObservableObject {
                 cardDragStates[pid] = nil
                 return
             }
+            Haptics.play(.drop)
             cardDragStates[pid] = .dissolving(offset: state.offset)
             startDissolveAnimation(for: pid) { [weak self] in
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
@@ -437,6 +458,7 @@ final class OrbitViewModel: ObservableObject {
         dissolveSequenceIds.removeAll()
         deferredCollapse = nil
         requiresExplicitSelection = false
+        openingHover.reset()
         fileDragState = .idle
         airDropIndicatorState = .hidden
         dropTimer.cancel()
@@ -519,9 +541,11 @@ final class OrbitViewModel: ObservableObject {
             dropTimer.cancel()
             fileDragState.centerOperations = operations
             airDropIndicatorState = operations.contains(.copy) ? .airdrop : .hidden
+            if airDropIndicatorState == .airdrop { Haptics.play(.threshold) }
             if operations.contains(.move) {
                 dropTimer.start { [weak self] state in
                     self?.airDropIndicatorState = state
+                    if state == .vortex { Haptics.play(.threshold) }
                 }
             }
         }

@@ -9,29 +9,30 @@ struct AppListSettingsView: View {
 
     var body: some View {
         Section("settings.section.apps") {
-            Toggle("settings.apps.only_windows", isOn: $onlyAppsWithWindows)
-                .accessibilityIdentifier("settings.apps.only_windows")
-                .onChange(of: onlyAppsWithWindows) { _, newValue in
-                    OrbitConfig.onlyAppsWithWindows = newValue
-                }
-            Text("settings.apps.only_windows_hint")
-                .font(.caption)
-                .foregroundColor(.secondary)
-            HStack {
-                Button("settings.apps.exclude") { chooseApplications(exclude: true) }
-                    .accessibilityIdentifier("settings.apps.exclude")
-                Button("settings.apps.pin") { chooseApplications(exclude: false) }
-                    .accessibilityIdentifier("settings.apps.pin")
-            }
-            if excludedAppIDs.isEmpty && pinnedAppIDs.isEmpty {
-                Text("settings.apps.empty")
-                    .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("settings.apps.only_windows", isOn: $onlyAppsWithWindows)
+                    .accessibilityIdentifier("settings.apps.only_windows")
+                    .onChange(of: onlyAppsWithWindows) { _, newValue in
+                        OrbitConfig.onlyAppsWithWindows = newValue
+                    }
+                SettingsHint("settings.apps.only_windows_hint")
             }
             ruleRows(ids: excludedAppIDs, title: "settings.apps.excluded", exclude: true)
             ruleRows(ids: pinnedAppIDs, title: "settings.apps.pinned", exclude: false)
-            Text("settings.apps.pin_hint")
-                .font(.caption)
-                .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                if excludedAppIDs.isEmpty && pinnedAppIDs.isEmpty {
+                    Text("settings.apps.empty")
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Button("settings.apps.exclude") { chooseApplications(exclude: true) }
+                        .accessibilityIdentifier("settings.apps.exclude")
+                    Button("settings.apps.pin") { chooseApplications(exclude: false) }
+                        .accessibilityIdentifier("settings.apps.pin")
+                }
+                SettingsHint("settings.apps.pin_hint")
+            }
+            .padding(.vertical, 2)
         }
         .onAppear {
             excludedAppIDs = OrbitConfig.excludedAppIDs
@@ -42,8 +43,11 @@ struct AppListSettingsView: View {
 
     private func ruleRows(ids: Set<String>, title: LocalizedStringKey, exclude: Bool) -> some View {
         ForEach(ids.sorted(), id: \.self) { id in
-            HStack {
-                VStack(alignment: .leading) {
+            HStack(spacing: 9) {
+                Image(nsImage: applicationURL(for: id).map { FileIcon.image(forPath: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle))
+                    .resizable()
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(applicationName(for: id))
                     Text(title)
                         .font(.caption)
@@ -105,9 +109,12 @@ struct AppListSettingsView: View {
         OrbitConfig.pinnedAppIDs = pinnedAppIDs
     }
 
+    private func applicationURL(for id: String) -> URL? {
+        id.hasPrefix("/") ? URL(fileURLWithPath: id) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+    }
+
     private func applicationName(for id: String) -> String {
-        let url = id.hasPrefix("/") ? URL(fileURLWithPath: id) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-        guard let url else { return id }
+        guard let url = applicationURL(for: id) else { return id }
         return FileManager.default.displayName(atPath: url.path)
     }
 }

@@ -9,18 +9,14 @@ import AppKit
 import SwiftUI
 
 struct ClipboardCardView: View {
-    private static let fileIconCache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 64
-        cache.totalCostLimit = 16 * 1024 * 1024
-        return cache
-    }()
-
     let item: OrbitClipboardSummary
+    let thumbnail: CGImage?
     let index: Int
     let isSelected: Bool
     let animationProgress: Double
     let rotation: Double
+    let orbitAngle: Double
+    let contentShift: CGFloat
 
     @Binding var dragState: CardDragState
     let dissolveProgress: Double
@@ -33,25 +29,18 @@ struct ClipboardCardView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var cardSize: CardSize { OrbitConfig.cardSize }
-    private var iconSize: CGFloat { cardSize.iconSize * 0.9 }
+    private var contentWidth: CGFloat { cardSize.clipboardContentWidth }
+    private var contentHeight: CGFloat { contentWidth * 0.86 }
+    private var textSize: CGFloat { cardSize.letterFontSize - 2 }
 
-    private var isDarkCard: Bool {
-        switch OrbitConfig.cardMaterial {
-        case .white:
-            return false
-        case .black:
-            return true
-        case .system, .liquidGlass:
-            return colorScheme == .dark
-        }
+    private var contentRotation: Double {
+        OrbitConfig.lockRingItemsUpright ? -(orbitAngle + rotation) : 0
     }
+
+    private var isDarkCard: Bool { OrbitConfig.isDarkCard(in: colorScheme) }
 
     private var primaryTextColor: Color {
         isDarkCard ? Color.white.opacity(0.9) : Color(white: 0.15)
-    }
-
-    private var secondaryTextColor: Color {
-        isDarkCard ? Color.white.opacity(0.6) : Color(white: 0.45)
     }
 
     private var usesLiquidGlass: Bool {
@@ -66,21 +55,6 @@ struct ClipboardCardView: View {
     }
 
     var body: some View {
-        let horizontalPadding: CGFloat = cardSize == .small ? 12 : 14
-        let verticalPadding: CGFloat = cardSize == .small ? 10 : 12
-        let iconTextSpacing: CGFloat = cardSize == .small ? 4 : 6
-        let textSpacing: CGFloat = 2
-        let titleFontSize = max(9, cardSize.letterFontSize - 2)
-        let subtitleFontSize = max(8, cardSize.letterFontSize - 4)
-        let subtitleLimit = cardSize == .small ? 12 : 16
-        let textMaxWidth = cardSize.cardWidth - (horizontalPadding * 2 + 8)
-        let textAreaHeight = max(
-            0,
-            cardSize.cardHeight - (verticalPadding * 2) - iconSize - iconTextSpacing
-        )
-        let iconYOffset: CGFloat = -2
-        let contentYOffset: CGFloat = 2
-
         OrbitCardView(
             isSelected: isSelected,
             animationProgress: animationProgress,
@@ -95,134 +69,137 @@ struct ClipboardCardView: View {
             vortexActive: vortexActive,
             usesLiquidGlass: usesLiquidGlass
         ) {
-            VStack(spacing: iconTextSpacing) {
-                iconView
-                    .frame(width: iconSize, height: iconSize)
-                    .offset(y: iconYOffset)
-
-                ViewThatFits(in: .vertical) {
-                    VStack(spacing: textSpacing) {
-                        titleText(fontSize: titleFontSize, maxWidth: textMaxWidth)
-                        subtitleText(fontSize: subtitleFontSize, maxWidth: textMaxWidth, limit: subtitleLimit)
-                    }
-                    titleText(fontSize: titleFontSize, maxWidth: textMaxWidth)
-                }
-                .frame(maxWidth: textMaxWidth, maxHeight: textAreaHeight, alignment: .center)
+            ZStack {
+                face
+                    .frame(width: contentWidth, height: contentHeight)
+                    .rotationEffect(.degrees(contentRotation))
+                    .offset(y: -cardSize.cardHeight * 0.085)
+                // The number key that selects this card. Its fixed distance from the rim lines the numbers up like a dial.
+                Text(verbatim: "\(index + 1)")
+                    .font(.system(size: cardSize.letterFontSize - 1, weight: .semibold))
+                    .foregroundColor(OrbitConfig.cardMarkerColor(isDark: isDarkCard))
+                    .rotationEffect(.degrees(contentRotation))
+                    .offset(y: cardSize.cardHeight * 0.31)
             }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .offset(y: contentYOffset)
+            .offset(x: contentShift)
         }
     }
 
-    private var truncatedTitle: String {
-        truncatedText(item.displayTitle, limit: 9)
-    }
-
-    private func titleText(fontSize: CGFloat, maxWidth: CGFloat) -> some View {
-        Text(truncatedTitle)
-            .font(.system(size: fontSize, weight: .regular))
-            .foregroundColor(primaryTextColor)
-            .lineLimit(1)
-            .multilineTextAlignment(.center)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: maxWidth, alignment: .center)
-    }
-
     @ViewBuilder
-    private func subtitleText(fontSize: CGFloat, maxWidth: CGFloat, limit: Int) -> some View {
-        if let subtitle = item.subtitle, !subtitle.isEmpty {
-            Text(truncatedText(subtitle, limit: limit))
-                .font(.system(size: fontSize, weight: .regular))
-                .foregroundColor(secondaryTextColor)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: maxWidth, alignment: .center)
-        }
-    }
-
-    private func truncatedText(_ text: String, limit: Int) -> String {
-        guard limit > 0 else { return "" }
-        let normalized = text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard normalized.count > limit else { return normalized }
-        return String(normalized.prefix(limit)) + "..."
-    }
-
-    @ViewBuilder
-    private var iconView: some View {
-        if item.itemTypeValue == .image, let preview = item.previewImage {
-            Image(nsImage: preview)
+    private var face: some View {
+        if let thumbnail {
+            Image(decorative: thumbnail, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        } else if let fileIcon = fileIcon {
-            Image(nsImage: fileIcon)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+                .frame(width: contentWidth, height: contentHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .hairline(cornerRadius: 7)
+        } else if let color = item.color {
+            RoundedRectangle(cornerRadius: contentHeight * 0.22, style: .continuous)
+                .fill(color)
+                .hairline(cornerRadius: contentHeight * 0.22)
+                .frame(width: contentHeight * 0.88, height: contentHeight * 0.88)
+        } else if let path = item.primaryFilePath {
+            VStack(spacing: 2) {
+                Image(nsImage: FileIcon.image(forPath: path))
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: contentHeight * 0.5)
+                caption(item.subtitle ?? item.title, lines: 2)
+                    .truncationMode(.middle)
+            }
+        } else if let link = item.link {
+            VStack(spacing: 3) {
+                symbol("link", scale: 0.4)
+                // Break long hosts after a dot instead of inside a word.
+                caption(link.shortHost.replacing(".", with: ".\u{200B}"), lines: 2)
+            }
+        } else if item.itemTypeValue == .code, !item.codeLines.isEmpty {
+            CodeExcerpt(lines: Array(item.codeLines.prefix(4)), fontSize: textSize - 2)
+                .foregroundColor(primaryTextColor)
+        } else if !item.snippet.isEmpty, item.itemTypeValue != .image, item.itemTypeValue != .color {
+            Text(item.snippet)
+                .font(.system(size: item.snippet.count <= 6 ? textSize + 3 : textSize))
+                .foregroundColor(primaryTextColor)
+                .lineLimit(3)
+                .multilineTextAlignment(.center)
         } else {
-            Image(systemName: symbolName)
-                .font(.system(size: iconSize * 0.7, weight: .light))
-                .foregroundColor(secondaryTextColor)
+            symbol(fallbackSymbol, scale: 0.6)
         }
     }
 
-    private var fileIcon: NSImage? {
-        guard let path = item.primaryFilePath else { return nil }
-        let cacheKey = NSString(string: "\(path)#\(Int(iconSize.rounded(.up)))")
-        if let cached = Self.fileIconCache.object(forKey: cacheKey) {
-            return cached
-        }
-
-        let icon = NSWorkspace.shared.icon(forFile: path)
-        let preparedIcon = resizedImage(icon, to: NSSize(width: iconSize, height: iconSize))
-        Self.fileIconCache.setObject(
-            preparedIcon,
-            forKey: cacheKey,
-            cost: max(Int(iconSize.rounded(.up)), 1) * max(Int(iconSize.rounded(.up)), 1) * 4
-        )
-        return preparedIcon
+    private func caption(_ text: String, lines: Int) -> some View {
+        Text(text)
+            .font(.system(size: textSize - 1.5, weight: .medium))
+            .foregroundColor(primaryTextColor)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.8)
+            .multilineTextAlignment(.center)
     }
 
-    private func resizedImage(_ image: NSImage, to size: NSSize) -> NSImage {
-        guard size.width > 0, size.height > 0 else { return image }
-        guard image.size.width > size.width || image.size.height > size.height else {
-            return image
-        }
-
-        let resized = NSImage(size: size)
-        resized.lockFocus()
-        defer { resized.unlockFocus() }
-
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(
-            in: NSRect(origin: .zero, size: size),
-            from: NSRect(origin: .zero, size: image.size),
-            operation: .copy,
-            fraction: 1
-        )
-        resized.isTemplate = image.isTemplate
-        return resized
+    private func symbol(_ name: String, scale: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(.system(size: contentHeight * scale, weight: .light))
+            .foregroundColor(primaryTextColor.opacity(0.7))
     }
 
-    private var symbolName: String {
+    private var fallbackSymbol: String {
         switch item.itemTypeValue {
-        case .text, .richText:
-            return "doc.text"
-        case .code:
-            return "chevron.left.slash.chevron.right"
-        case .image:
-            return "photo"
-        case .file, nil:
-            return "doc"
-        case .url:
-            return "link"
-        case .color:
-            return "paintpalette"
+        case .image: "photo"
+        case .color: "paintpalette"
+        case .text, .richText, .code: "text.alignleft"
+        default: "doc"
         }
+    }
+}
+
+/// Unwrapped code. Long lines fade out at the edge instead of ending in dots.
+struct CodeExcerpt: View {
+    let lines: [String]
+    let fontSize: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: fontSize * 0.2) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).fixedSize()
+            }
+        }
+        .font(.system(size: fontSize, design: .monospaced))
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
+    }
+}
+
+extension View {
+    /// Keeps white pictures and swatches visible on a white card.
+    func hairline(cornerRadius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.gray.opacity(0.5), lineWidth: 0.5))
+    }
+}
+
+/// Finder icons for copied files and for the apps they came from.
+enum FileIcon {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func image(forPath path: String) -> NSImage {
+        if let cached = cache.object(forKey: path as NSString) { return cached }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        cache.setObject(icon, forKey: path as NSString)
+        return icon
+    }
+}
+
+extension URL {
+    /// The recognizable part of a link. Addresses without a host, such as mailto, keep their full text.
+    var shortHost: String {
+        // A data URL can hold megabytes.
+        guard let host = host(), !host.isEmpty else { return String(absoluteString.prefix(80)) }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }

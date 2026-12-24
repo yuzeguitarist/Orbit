@@ -37,8 +37,3 @@ extension View {
         }
     }
 }
-
-func playHoverFeedback() {
-    guard OrbitConfig.defaults.bool(forKey: OrbitConfig.DefaultsKey.hoverFeedback) else { return }
-    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-}

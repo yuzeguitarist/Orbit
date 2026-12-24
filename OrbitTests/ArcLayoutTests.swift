@@ -78,4 +78,23 @@ struct ArcLayoutTests {
         #expect(ArcLayout.windowSize(forAppCount: 11) == emptyWindowSize)
         #expect(ArcLayout.windowSize(forAppCount: 12) > emptyWindowSize)
     }
+
+    @Test func shiftedContentIsCentredOnTheUncoveredPartOfTheCard() {
+        let half = OrbitConfig.cardSize.halfWidthAtCenter
+        for (offset, step) in spacingByCount.enumerated() {
+            let count = offset + 1
+            for index in 0..<count {
+                let layout = ArcLayout(index: index, totalCount: count, selectedIndex: -1, animationProgress: 1)
+                guard index > 0 else {
+                    #expect(layout.contentShift == 0)
+                    continue
+                }
+                let previousEdge = half - 2 * layout.radius * CGFloat(sin(step / 2 * .pi / 180))
+                let expected = previousEdge > -half ? (previousEdge + half) / 2 : 0
+                #expect(abs(layout.contentShift - expected) < positionTolerance)
+                // The selected card lies on top, so nothing covers it.
+                #expect(ArcLayout(index: index, totalCount: count, selectedIndex: index, animationProgress: 1).contentShift == 0)
+            }
+        }
+    }
 }

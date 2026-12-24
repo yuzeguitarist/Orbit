@@ -37,10 +37,13 @@ struct ClipboardRingView: View {
 
                     ClipboardCardView(
                         item: item,
+                        thumbnail: viewModel.thumbnails[item.uniqueId],
                         index: index,
                         isSelected: index == viewModel.selectedIndex,
                         animationProgress: progress,
                         rotation: layout.cardRotation,
+                        orbitAngle: layout.orbitAngle,
+                        contentShift: layout.contentShift,
                         dragState: Binding(
                             get: { viewModel.getCardDragState(itemId: item.uniqueId) },
                             set: { viewModel.updateCardDragState(itemId: item.uniqueId, state: $0) }
@@ -57,13 +60,9 @@ struct ClipboardRingView: View {
                     .offset(dragState.offset)
                     .zIndex(dragState == .idle ? layout.zIndex : 1500)
                     .onTapGesture(perform: choose)
-                    .onHover { isHovering in
-                        guard isHovering, viewModel.isFullyExpanded, viewModel.selectedIndex != index,
-                              viewModel.getCardDragState(itemId: item.uniqueId) == .idle else { return }
-                        viewModel.hoverByIndex(index)
-                        if viewModel.selectedIndex == index { playHoverFeedback() }
-                    }
-                    .accessibilityElement(children: .combine)
+                    .onHover { viewModel.hover(index, isInside: $0) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(item.appName), \(item.snippet)")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default, choose)
                     .accessibilityAddTraits(index == viewModel.selectedIndex ? .isSelected : [])
@@ -85,11 +84,18 @@ struct ClipboardRingView: View {
 
                 cardsLayer
 
-                if shouldShowStatus {
-                    emptyStateView
+                if showsStatus {
+                    DeckStatusView(state: viewModel.loadState) { viewModel.recover() }
                         .position(center)
-                        .allowsHitTesting(false)
                         .zIndex(2002)
+                        // A quick answer from Deck should not flash the connecting state.
+                        .transition(.opacity.animation(.easeOut(duration: 0.2).delay(viewModel.loadState == .loading ? 0.15 : 0)))
+                } else if let item = viewModel.selectedItem, viewModel.isExpanding || viewModel.isFullyExpanded,
+                          viewModel.cardDragStates.isEmpty {
+                    ClipboardPreviewView(item: item, thumbnail: viewModel.thumbnails[item.uniqueId])
+                        .position(center)
+                        .zIndex(2000)
+                        .transition(.opacity.animation(.easeOut(duration: 0.12)))
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -98,32 +104,8 @@ struct ClipboardRingView: View {
         }
     }
 
-    // MARK: - Empty State
-
-    private var shouldShowStatus: Bool {
+    private var showsStatus: Bool {
         if case .failed = viewModel.loadState { return true }
         return viewModel.items.isEmpty
-    }
-
-    @ViewBuilder
-    private var emptyStateView: some View {
-        VStack(spacing: 8) {
-            if viewModel.loadState == .loading {
-                ProgressView()
-                Text("clipboard.deck.connecting")
-            } else if viewModel.loadState == .empty {
-                Text("clipboard.deck.empty")
-            } else if case .failed(let message) = viewModel.loadState {
-                Text(message)
-            }
-        }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.primary)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .ringCenterGlass()
-        .frame(maxWidth: OrbitConfig.cardSize == .small ? 154 : 192)
     }
 }

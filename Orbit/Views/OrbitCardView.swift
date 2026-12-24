@@ -37,14 +37,7 @@ struct OrbitCardView<Content: View>: View {
     private var edgeInset: CGFloat { max(35, cardWidth * 0.25) }
 
     private var isDarkCard: Bool {
-        switch OrbitConfig.cardMaterial {
-        case .white:
-            return false
-        case .black:
-            return true
-        case .system, .liquidGlass:
-            return colorScheme == .dark
-        }
+        OrbitConfig.isDarkCard(in: colorScheme)
     }
 
     private var cardBackgroundColor: Color {
@@ -155,7 +148,7 @@ struct OrbitCardView<Content: View>: View {
             cardSurface(cardShape: cardShape)
 
             cardShape
-                .stroke(cardBorderColor, lineWidth: isSelected ? 2.0 : 0.8)
+                .stroke(cardBorderColor, lineWidth: isSelected ? 1.5 : 0.8)
                 .shadow(color: (isSelected && isDarkCard) ? Color.white.opacity(0.25) : .clear, radius: 10, x: 0, y: 0)
 
             content

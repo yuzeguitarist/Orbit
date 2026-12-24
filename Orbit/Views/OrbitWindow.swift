@@ -154,6 +154,27 @@ struct OrbitDismissalState {
     }
 }
 
+/// Turns scroll events into whole steps around the ring.
+struct ScrollDial {
+    static let travelPerStep: CGFloat = 30
+    private var travel: CGFloat = 0
+
+    /// - Returns: Positive when the fingers move down or right, whatever the scroll direction setting is.
+    mutating func steps(deltaX: CGFloat, deltaY: CGFloat, isPrecise: Bool, isNatural: Bool,
+                        isGestureStart: Bool, isMomentum: Bool) -> Int {
+        if isGestureStart { travel = 0 }
+        // Coasting after the fingers lift would run past the chosen card.
+        guard !isMomentum else { return 0 }
+        let delta = (abs(deltaX) > abs(deltaY) ? deltaX : deltaY) * (isNatural ? 1 : -1)
+        // A wheel reports whole notches.
+        guard isPrecise else { return delta == 0 ? 0 : (delta > 0 ? 1 : -1) }
+        travel += delta
+        let steps = (travel / Self.travelPerStep).rounded(.towardZero)
+        travel -= steps * Self.travelPerStep
+        return Int(steps)
+    }
+}
+
 /// A paste belongs to a specific running instance and a single clipboard revision.
 struct OrbitPaste {
     let target: AppInfo
@@ -185,6 +206,7 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
     private var cycleObserver: Any?
     private var dismissalState = OrbitDismissalState()
     private var previousFrontmostApp: AppInfo?
+    private var scrollDial = ScrollDial()
 
     private override init() {
         super.init()
@@ -219,6 +241,7 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         let apps = ringCoordinator.appViewModel
         let clipboard = ringCoordinator.clipboardViewModel
         if source == .release {
+            if ringCoordinator.mode == .apps { apps.resolveOpeningHover() } else { clipboard.resolveOpeningHover() }
             let canCommit = ringCoordinator.mode == .apps ? apps.canCommitOnRelease : clipboard.canCommitOnRelease
             guard canCommit else {
                 startCloseAnimation()
@@ -439,31 +462,51 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
             ) { [weak self] notification in
                 let direction = notification.userInfo?["direction"] as? String
                 MainActor.assumeIsolated {
-                    guard let self, self.dismissalState.canInteract, !self.ringCoordinator.isTransitioning else { return }
-                    switch self.ringCoordinator.mode {
-                    case .apps:
-                        if direction == "previous" {
-                            self.ringCoordinator.appViewModel.selectPrevious()
-                        } else {
-                            self.ringCoordinator.appViewModel.selectNext()
-                        }
-                    case .clipboard:
-                        if direction == "previous" {
-                            self.ringCoordinator.clipboardViewModel.selectPrevious()
-                        } else {
-                            self.ringCoordinator.clipboardViewModel.selectNext()
-                        }
-                    }
+                    self?.cycleSelection(backwards: direction == "previous")
                 }
             }
         }
 
         if localEventMonitor == nil {
-            localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
                 guard let self, event.window == self.panel else { return event }
-                self.handleKeyEvent(event)
+                if event.type == .scrollWheel {
+                    self.handleScroll(event)
+                } else {
+                    self.handleKeyEvent(event)
+                }
                 return nil
             }
+        }
+    }
+
+    private func cycleSelection(backwards: Bool) {
+        guard dismissalState.canInteract, !ringCoordinator.isTransitioning else { return }
+        switch ringCoordinator.mode {
+        case .apps:
+            let apps = ringCoordinator.appViewModel
+            backwards ? apps.selectPrevious() : apps.selectNext()
+        case .clipboard:
+            let clipboard = ringCoordinator.clipboardViewModel
+            backwards ? clipboard.selectPrevious() : clipboard.selectNext()
+        }
+    }
+
+    private var ringSelection: Int {
+        ringCoordinator.mode == .apps ? ringCoordinator.appViewModel.selectedIndex : ringCoordinator.clipboardViewModel.selectedIndex
+    }
+
+    /// Two fingers turn the ring like a dial, with one tap of the trackpad per card.
+    private func handleScroll(_ event: NSEvent) {
+        let steps = scrollDial.steps(
+            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+            isPrecise: event.hasPreciseScrollingDeltas, isNatural: event.isDirectionInvertedFromDevice,
+            isGestureStart: event.phase == .began, isMomentum: !event.momentumPhase.isEmpty
+        )
+        for _ in 0..<abs(steps) {
+            let previous = ringSelection
+            cycleSelection(backwards: steps < 0)
+            if ringSelection != previous { Haptics.play(.selection) }
         }
     }
 
@@ -484,7 +527,7 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
             return
         }
         if event.keyCode == 36 || event.keyCode == 76 {
-            if !event.isARepeat { confirm(.explicit) }
+            if !event.isARepeat, !ringCoordinator.clipboardViewModel.recover() { confirm(.explicit) }
             return
         }
 

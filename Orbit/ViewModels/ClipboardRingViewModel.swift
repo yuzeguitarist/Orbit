@@ -19,7 +19,7 @@ final class ClipboardRingViewModel: ObservableObject {
         case loading
         case loaded
         case empty
-        case failed(String)
+        case failed(String, recovery: DeckRecovery? = nil)
     }
 
     @Published private(set) var items: [OrbitClipboardSummary] = []
@@ -31,6 +31,8 @@ final class ClipboardRingViewModel: ObservableObject {
     @Published private(set) var cardDissolveProgress: [String: Double] = [:]
     @Published var airDropIndicatorState: AirDropIndicatorState = .hidden
     @Published var loadState: LoadState = .idle
+    /// Decoded together with `items`, so drawing a card never decodes an image.
+    private(set) var thumbnails: [String: CGImage] = [:]
 
     private var isPresentationActive = false
     private var pendingStartAnimation = false
@@ -45,15 +47,19 @@ final class ClipboardRingViewModel: ObservableObject {
     private let dropTimer = CenterDropTimer()
     private var activeDropId: String?
     var deletePromptShown = false
+    var openingHover = OpeningHover()
 
     private let bridgeClient: OrbitBridgeClient
+    private let deckStatus: () -> DeckApp.Status
     private let presentShare: (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void
 
     init(bridgeClient: OrbitBridgeClient = .shared,
          presentShare: @escaping (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void = {
              ClipboardShareService.shared.share(payload: $0, completion: $1)
-         }) {
+         },
+         deckStatus: @escaping () -> DeckApp.Status = { DeckApp.status }) {
         self.bridgeClient = bridgeClient
+        self.deckStatus = deckStatus
         self.presentShare = presentShare
     }
 
@@ -82,14 +88,26 @@ final class ClipboardRingViewModel: ObservableObject {
         canSelectItem ? selectedItem : nil
     }
 
-    func loadItemsForRing() {
+    /// - Parameter launchTimeout: How long to keep trying while Deck starts.
+    func loadItemsForRing(launchTimeout: Duration = .zero) {
         invalidatePendingShare()
         clearItems()
         loadState = .loading
+        let deadline = ContinuousClock.now + launchTimeout
         loadTask = Task { [weak self, bridgeClient] in
             do {
-                let items = try await bridgeClient.fetchRecentItems(limit: Self.maxVisibleCards)
+                var fetched: [OrbitClipboardSummary]?
+                while fetched == nil {
+                    do {
+                        fetched = try await bridgeClient.fetchRecentItems(limit: Self.maxVisibleCards)
+                    } catch OrbitBridgeError.unavailable where ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                }
+                let items = fetched ?? []
+                let thumbnails = await OrbitClipboardSummary.thumbnails(for: items)
                 guard let self, !Task.isCancelled else { return }
+                self.thumbnails = thumbnails
                 self.items = items
                 guard !items.isEmpty else {
                     self.loadState = .empty
@@ -104,9 +122,29 @@ final class ClipboardRingViewModel: ObservableObject {
                 }
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.loadState = .failed(error.localizedDescription)
+                let recovery = DeckRecovery(error: error, status: self.deckStatus())
+                self.loadState = .failed(recovery.message ?? error.localizedDescription, recovery: recovery)
             }
         }
+    }
+
+    /// Performs the step offered by the connection status.
+    /// - Returns: false when nothing is offered.
+    @discardableResult
+    func recover() -> Bool {
+        guard isPresentationActive, case .failed(_, let recovery?) = loadState else { return false }
+        switch recovery {
+        case .getDeck:
+            NSWorkspace.shared.open(DeckApp.website)
+        case .openDeck:
+            DeckApp.open(inBackground: true)
+            loadItemsForRing(launchTimeout: .seconds(12))
+        case .updateDeck:
+            DeckApp.open(inBackground: false)
+        case .retry:
+            loadItemsForRing()
+        }
+        return true
     }
 
     func resetState() {
@@ -118,6 +156,7 @@ final class ClipboardRingViewModel: ObservableObject {
         cancelPendingRequests()
         loadRequestId = UUID()
         items = []
+        thumbnails = [:]
         selectedIndex = -1
         loadState = .idle
         requiresExplicitSelection = false
@@ -134,6 +173,7 @@ final class ClipboardRingViewModel: ObservableObject {
 
     func activatePresentation() {
         isPresentationActive = true
+        openingHover.reset()
         if pendingStartAnimation {
             pendingStartAnimation = false
             startExpandAnimation()
@@ -176,6 +216,7 @@ final class ClipboardRingViewModel: ObservableObject {
             guard self.animationSequenceId == animationSequenceId else { return }
             self.isExpanding = false
             self.isFullyExpanded = true
+            self.resolveOpeningHover()
         }
     }
 
@@ -188,6 +229,7 @@ final class ClipboardRingViewModel: ObservableObject {
         }
         let animationSequenceId = UUID()
         self.animationSequenceId = animationSequenceId
+        isExpanding = false
         isFullyExpanded = false
         let count = visibleCount
         let clampedSpeed = max(speed * OrbitConfig.ringAnimationSpeed, 0.1)
@@ -285,14 +327,28 @@ final class ClipboardRingViewModel: ObservableObject {
     func selectByIndex(_ index: Int) -> Bool {
         guard canSelectItem, items.indices.contains(index) else { return false }
         requiresExplicitSelection = false
+        openingHover.reset()
         loadState = .loaded
         selectedIndex = index
         return true
     }
 
     func hoverByIndex(_ index: Int) {
-        guard canSelectItem, !requiresExplicitSelection, items.indices.contains(index) else { return }
+        guard canSelectItem, !requiresExplicitSelection, items.indices.contains(index), selectedIndex != index else { return }
         selectedIndex = index
+        Haptics.play(.selection)
+    }
+
+    func hover(_ index: Int, isInside: Bool) {
+        if isFullyExpanded {
+            if isInside { hoverByIndex(index) }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
+    }
+
+    func resolveOpeningHover() {
+        if let index = openingHover.take() { hoverByIndex(index) }
     }
 
     func copySelectedItem(completion: @escaping @MainActor (Int?) -> Void) {
@@ -365,6 +421,7 @@ final class ClipboardRingViewModel: ObservableObject {
                 resetDropIndicator()
             }
         case .nearVortex:
+            if case .nearVortex = currentState {} else { Haptics.play(.threshold) }
             handleCardNearCenter(itemId: itemId)
         case .releasedInVortex(let offset):
             handleCardReleasedInCenter(itemId: itemId, finalOffset: offset)
@@ -382,6 +439,7 @@ final class ClipboardRingViewModel: ObservableObject {
         airDropIndicatorState = .airdrop
         dropTimer.start { [weak self] state in
             self?.airDropIndicatorState = state
+            if state == .vortex { Haptics.play(.threshold) }
         }
     }
 
@@ -399,9 +457,11 @@ final class ClipboardRingViewModel: ObservableObject {
                 cardDragStates[itemId] = nil
                 return
             }
+            Haptics.play(.drop)
             deleteItem(itemId, offset: finalOffset)
             return
         case .airdrop:
+            Haptics.play(.drop)
             shareItem(itemId)
         case .hidden, .morphingToVortex:
             break
