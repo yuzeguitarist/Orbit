@@ -341,11 +341,12 @@ final class ClipboardRingViewModel: ObservableObject {
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        if isFullyExpanded {
-            if isInside { hoverByIndex(index) }
-        } else {
-            openingHover.update(index, isInside: isInside)
-        }
+        openingHover.update(index, isInside: isInside)
+        if isFullyExpanded, isInside { hoverByIndex(index) }
+    }
+
+    func pointerMoved() {
+        if isFullyExpanded { resolveOpeningHover() }
     }
 
     func resolveOpeningHover() {

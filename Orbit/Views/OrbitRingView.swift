@@ -71,6 +71,7 @@ struct OrbitRingView: View {
                     .zIndex(dragState == .idle ? layout.zIndex : 1500)
                     .onTapGesture(perform: choose)
                     .onHover { viewModel.hover(appIndex, isInside: $0) }
+                    .onContinuousHover { if case .active = $0 { viewModel.pointerMoved() } }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default, choose)

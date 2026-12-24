@@ -180,6 +180,35 @@ struct AppListServiceTests {
         #expect(exited.terminationRequests == 0)
     }
 
+    @Test func anAppWithoutWindowsIsReopenedFromAnApplicationBundleOnly() throws {
+        let folder = URL.temporaryDirectory.appending(path: "OrbitTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func bundle(_ path: String) throws -> URL {
+            let url = folder.appending(path: path, directoryHint: .isDirectory)
+            let contents = url.appending(path: "Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundlePackageType": "APPL"], format: .xml, options: 0)
+                .write(to: contents.appending(path: "Info.plist"))
+            return url
+        }
+        let reopen = AppInfo.reopen
+        defer { AppInfo.reopen = reopen }
+        var reopened: [URL] = []
+        AppInfo.reopen = { reopened.append($0) }
+
+        let app = try bundle("Editor.app")
+        let running = TestApplication(id: "orbit.tests.editor", name: "Editor", bundleURL: app, pid: .max)
+        #expect(AppInfo(running).activate())
+        #expect(running.activationRequests == 1)
+        #expect(reopened == [app])
+
+        // Steam runs from Steam.AppBundle/Steam. Opening that would show a folder in Finder.
+        let steam = TestApplication(id: "orbit.tests.steam", name: "Steam", bundleURL: try bundle("Steam.AppBundle/Steam"), pid: .max)
+        #expect(!AppInfo(steam).activate())
+        #expect(steam.activationRequests == 1)
+        #expect(reopened == [app])
+    }
+
     @Test func instanceWithChangedPIDCannotReceiveSnapshotActions() {
         let running = TestApplication(id: "editor", name: "Editor", bundleURL: nil, pid: .max, acceptsTermination: true)
         let card = AppInfo(running)
@@ -277,16 +306,33 @@ struct AppListServiceTests {
         #expect(!preferences.onlyAppsWithWindows)
     }
 
+    private func window(_ pid: Int, layer: Int = 0, bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 600),
+                        onScreen: Bool = false) -> [String: Any] {
+        [
+            kCGWindowOwnerPID as String: pid,
+            kCGWindowLayer as String: layer,
+            kCGWindowBounds as String: bounds.dictionaryRepresentation,
+            kCGWindowAlpha as String: 0,
+            kCGWindowIsOnscreen as String: onScreen
+        ]
+    }
+
+    @Test func menuBarStripsDoNotCountAsOpenWindows() {
+        // macOS keeps one for every app on each display, also at layer 0. The sizes are from a notched and a plain display.
+        let strips = [CGRect(x: 0, y: 0, width: 1512, height: 33), CGRect(x: 1512, y: 0, width: 1920, height: 30)]
+            .map { window(1, bounds: $0, onScreen: true) }
+        #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: strips).isEmpty)
+        #expect(WindowVisibilityChecker.windowState(of: 1, in: strips) == (false, false))
+    }
+
+    @Test func windowsElsewhereExistButAreNotOnScreen() {
+        let windows = [window(1), window(2), window(2, onScreen: true), window(3, layer: 8, onScreen: true)]
+        #expect(WindowVisibilityChecker.windowState(of: 1, in: windows) == (true, false))
+        #expect(WindowVisibilityChecker.windowState(of: 2, in: windows) == (true, true))
+        #expect(WindowVisibilityChecker.windowState(of: 3, in: windows) == (false, false))
+    }
+
     @Test func windowFilterIncludesOffscreenWindowsButRejectsOverlaysAndEmptyBounds() {
-        func window(_ pid: Int, layer: Int = 0, bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 600)) -> [String: Any] {
-            [
-                kCGWindowOwnerPID as String: pid,
-                kCGWindowLayer as String: layer,
-                kCGWindowBounds as String: bounds.dictionaryRepresentation,
-                kCGWindowAlpha as String: 0,
-                kCGWindowIsOnscreen as String: false
-            ]
-        }
         let windows = [window(1), window(1), window(2, layer: 8), window(3, bounds: .zero),
                        window(-1), window(0), window(Int.max), [kCGWindowOwnerPID as String: 4]]
         #expect(WindowVisibilityChecker.windowOwnerProcessIdentifiers(in: windows) == [1])

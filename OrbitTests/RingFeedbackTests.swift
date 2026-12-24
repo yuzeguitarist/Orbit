@@ -88,6 +88,26 @@ struct RingFeedbackTests {
         }
     }
 
+    @Test func aCardAlreadyUnderThePointerIsSelectedOnceThePointerMoves() {
+        for leavesFirst in [false, true] {
+            let model = ring(3)
+            var pointer = CGPoint.zero
+            model.openingHover.pointer = { pointer }
+            model.resetPresentationState()
+            // At a screen edge the ring opens beside the pointer, so card 1 lands on it and is never entered again.
+            model.hover(1, isInside: true)
+            model.isFullyExpanded = true
+            model.pointerMoved()
+            #expect(model.selectedIndex == -1)
+            #expect(!model.canCommitOnRelease)
+            if leavesFirst { model.hover(1, isInside: false) }
+            pointer.y = OpeningHover.minimumTravel
+            model.pointerMoved()
+            #expect(model.selectedIndex == (leavesFirst ? -1 : 1))
+            #expect(model.canCommitOnRelease == !leavesFirst)
+        }
+    }
+
     @Test func eachOpeningCountsPointerTravelAfresh() {
         let model = ring(3)
         var pointer = CGPoint.zero

@@ -53,15 +53,49 @@ struct AppInfo: Hashable {
         isCurrentInstance && application == runningApplication
     }
 
-    /// 激活请求是异步的，不能用当前桌面的窗口列表判断是否需要重新打开应用。
+    /// 激活只会更换前台应用。没有窗口、窗口已最小化或位于其他桌面时，画面可能毫无变化，
+    /// 需要再像点击 Dock 图标那样请求应用把窗口带到眼前。
     func activate() -> Bool {
         guard isCurrentInstance else { return false }
+        // 激活是异步的，窗口状态必须在请求之前读取。
+        let needsReopen = needsReopen
         if application.isHidden { application.unhide() }
+        let activated: Bool
         if NSApp?.isActive == true {
             NSApp.yieldActivation(to: application)
-            return application.activate(from: .current, options: [.activateAllWindows])
+            activated = application.activate(from: .current, options: [.activateAllWindows])
+        } else {
+            activated = application.activate(options: [.activateAllWindows])
         }
-        return application.activate(options: [.activateAllWindows])
+        guard needsReopen || !activated, let url = reopenURL else { return activated }
+        Self.reopen(url)
+        return true
+    }
+
+    private var needsReopen: Bool {
+        guard let windows = WindowVisibilityChecker.windowState(of: processIdentifier) else { return false }
+        // 隐藏的应用取消隐藏后，原有窗口会自行显示。
+        return application.isHidden ? !windows.exists : !windows.isOnScreen
+    }
+
+    private var reopenURL: URL? {
+        // 同一个包运行多个实例时，系统可能打开另一个实例。
+        guard let bundleURL,
+              NSWorkspace.shared.runningApplications.filter({ $0.bundleURL == bundleURL }).count <= 1 else { return nil }
+        if Self.isApplication(bundleURL) { return bundleURL }
+        // Steam 等应用运行在没有 .app 扩展名的包里，直接打开只会在访达中显示文件夹。
+        return application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
+    }
+
+    static func isApplication(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isApplicationKey]))?.isApplication == true
+    }
+
+    /// 由测试替换，避免真的打开应用。
+    static var reopen: (URL) -> Void = { url in
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     /// 仅请求正常退出，让应用保留保存文稿和取消退出的机会。

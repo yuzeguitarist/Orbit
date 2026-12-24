@@ -8,6 +8,9 @@
 import CoreGraphics
 
 enum WindowVisibilityChecker {
+    /// 高于任何机型的菜单栏，低于正常的应用窗口。
+    private static let minimumWindowLength: CGFloat = 50
+
     /// 包括其他空间、隐藏和最小化的窗口；不读取窗口标题或内容。
     static func windowOwnerProcessIdentifiers() -> Set<pid_t>? {
         guard let infoList = CGWindowListCopyWindowInfo(
@@ -15,6 +18,22 @@ enum WindowVisibilityChecker {
             kCGNullWindowID
         ) as? [[String: Any]] else { return nil }
         return windowOwnerProcessIdentifiers(in: infoList)
+    }
+
+    /// 目标应用的窗口现在是否就在眼前。最小化、隐藏和位于其他桌面的窗口只算存在。
+    static func windowState(of processIdentifier: pid_t) -> (exists: Bool, isOnScreen: Bool)? {
+        guard let infoList = CGWindowListCopyWindowInfo(
+            [.optionAll, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else { return nil }
+        return windowState(of: processIdentifier, in: infoList)
+    }
+
+    static func windowState(of processIdentifier: pid_t, in infoList: [[String: Any]]) -> (exists: Bool, isOnScreen: Bool) {
+        let windows = infoList.filter {
+            $0[kCGWindowOwnerPID as String] as? Int == Int(processIdentifier) && isApplicationWindow($0)
+        }
+        return (!windows.isEmpty, windows.contains { $0[kCGWindowIsOnscreen as String] as? Bool == true })
     }
 
     static func windowOwnerProcessIdentifiers(in infoList: [[String: Any]]) -> Set<pid_t> {
@@ -30,6 +49,7 @@ enum WindowVisibilityChecker {
         guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
               let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
               let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { return false }
-        return bounds.width > 1 && bounds.height > 1
+        // 较新的系统会为每个应用保留与菜单栏等高的窗口，层级同样是 0。没有打开窗口的应用也有。
+        return min(bounds.width, bounds.height) >= minimumWindowLength
     }
 }
