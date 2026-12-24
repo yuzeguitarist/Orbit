@@ -115,11 +115,12 @@ export function fault({ statusCode, headers }, body, expects) {
 /** Asks for the host's own page at this address, with the usual certificate check. */
 export function problem({ name, path, expects }, address) {
   return new Promise((done) => {
+    const failed = (error) => done(error.code ?? error.message);
     const request = https.get({ host: address, servername: name, path, headers: { Host: name }, timeout: 15_000 }, (response) => {
       let body = "";
-      response.on("data", (chunk) => (body += chunk)).on("end", () => done(fault(response, body, expects)));
+      response.on("data", (chunk) => (body += chunk)).on("end", () => done(fault(response, body, expects))).on("error", failed);
     });
-    request.on("timeout", () => request.destroy(new Error("timed out"))).on("error", (error) => done(error.code ?? error.message));
+    request.on("timeout", () => request.destroy(new Error("timed out"))).on("error", failed);
   });
 }
 

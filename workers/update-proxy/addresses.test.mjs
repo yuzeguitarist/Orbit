@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import https from "node:https";
 import { test } from "node:test";
-import { candidates, checkAccess, choose, fault, plan, summarize } from "./addresses.mjs";
+import { candidates, checkAccess, choose, fault, plan, problem, summarize } from "./addresses.mjs";
 
 const answer = (asn, total, colo = "HKG", statusCode = 200) => ({ probe: { asn }, result: { statusCode, timings: { total }, rawBody: `h=x\ncolo=${colo}\n` } });
 const everywhere = (telecom, unicom, mobile) => [
@@ -49,6 +51,20 @@ test("an address serves the name if it answers with the page or the domain's own
   assert.equal(fault({ statusCode: 200, headers: {} }, "another site", expects), "answered 200");
   // Cloudflare refuses names that an address is not meant for, without a challenge.
   assert.equal(fault({ statusCode: 403, headers: {} }, "error code: 1034", expects), "answered 403");
+});
+
+test("a connection that drops after the headers counts as a problem", { timeout: 2000 }, async (t) => {
+  t.mock.method(https, "get", (options, answer) => {
+    // Node reports a dropped response only to those who listen for it.
+    const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
+    setImmediate(() => {
+      answer(response);
+      response.emit("data", '{"tag_name"');
+      if (response.listenerCount("error")) response.emit("error", Object.assign(new Error("aborted"), { code: "ECONNRESET" }));
+    });
+    return new EventEmitter();
+  });
+  assert.equal(await problem({ name: "cn.test", path: "/latest", expects: /x/ }, "192.0.2.1"), "ECONNRESET");
 });
 
 test("records are changed in place, and only this name's", () => {
