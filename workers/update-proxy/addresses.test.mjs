@@ -71,7 +71,8 @@ test("the token is checked by writing the records back unchanged", async (t) => 
   const records = [{ id: "1", type: "A", name: host.name, content: "a" }, { id: "2", type: "A", name: host.name, content: "b" }];
   const sent = [];
   let refusal = null;
-  t.mock.method(globalThis, "fetch", async (url, { method = "GET", body } = {}) => {
+  t.mock.method(globalThis, "fetch", async (url, { method = "GET", headers, body } = {}) => {
+    assert.equal(headers.Authorization, "Bearer secret");
     sent.push([method, new URL(url).pathname, body && JSON.parse(body)]);
     return refusal === method ? new Response("Authentication error", { status: 403 }) : Response.json({ result: records });
   });
