@@ -66,7 +66,12 @@ class DragDropContainerView: NSView {
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let overCenter = isLocationOverCenter(convert(sender.draggingLocation, from: nil))
-        return fileDragDelegate?.fileDragUpdated(isOverCenter: overCenter, allowed: sender.draggingSourceOperationMask) ?? []
+        let mask = sender.draggingSourceOperationMask
+        let operation = fileDragDelegate?.fileDragUpdated(
+            isOverCenter: overCenter, allowed: Self.allowedOperations(mask, modifiers: NSEvent.modifierFlags)
+        ) ?? []
+        // 系统只接受 mask 中的操作。分享还是移到废纸篓由当时的提示决定，与返回值无关。
+        return mask.contains(operation) ? operation : mask
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -88,8 +93,14 @@ class DragDropContainerView: NSView {
         }
         let overCenter = isLocationOverCenter(convert(sender.draggingLocation, from: nil))
         return fileDragDelegate?.fileDragPerformed(
-            urls: urls, isOverCenter: overCenter, allowed: sender.draggingSourceOperationMask
+            urls: urls, isOverCenter: overCenter,
+            allowed: Self.allowedOperations(sender.draggingSourceOperationMask, modifiers: NSEvent.modifierFlags)
         ) ?? false
+    }
+
+    /// 按住修饰键时，系统会把 mask 缩成一种操作，例如 ⌥ 只剩拷贝，这不代表来源的权限。圆环通常要按住修饰键才能保持打开。
+    static func allowedOperations(_ mask: NSDragOperation, modifiers: NSEvent.ModifierFlags) -> NSDragOperation {
+        mask.isEmpty || modifiers.isDisjoint(with: [.option, .command, .control]) ? mask : [.copy, .move]
     }
 
     private func isLocationOverCenter(_ location: CGPoint) -> Bool {

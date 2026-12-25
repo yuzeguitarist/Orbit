@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "轻按 Shift 查看剪贴板";
 "update.installed" = "Orbit 已更新，退出后重新打开即可完成。";
 "update.error.version" = "下载到的 App 与发布的版本不一致，没有安装。";
+"update.error.system" = "新版本需要更高版本的 macOS，没有安装。";

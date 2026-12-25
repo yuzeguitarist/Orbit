@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "Premu Shift por la tondujo";
 "update.installed" = "Orbit estas ĝisdatigita. Fermu kaj remalfermu ĝin por fini.";
 "update.error.version" = "La elŝutita aplikaĵo ne kongruas kun la anoncita versio kaj ne estis instalita.";
+"update.error.system" = "La nova versio bezonas pli novan macOS kaj ne estis instalita.";

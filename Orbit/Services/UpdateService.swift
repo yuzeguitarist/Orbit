@@ -64,6 +64,7 @@ nonisolated enum UpdateError: LocalizedError {
     case damagedDownload
     case untrustedApp
     case wrongVersion
+    case unsupportedSystem
     case notReplaceable
 
     var errorDescription: String? {
@@ -71,6 +72,7 @@ nonisolated enum UpdateError: LocalizedError {
         case .invalidRelease, .damagedDownload: NSLocalizedString("update.error.download", comment: "")
         case .untrustedApp: NSLocalizedString("update.error.untrusted", comment: "")
         case .wrongVersion: NSLocalizedString("update.error.version", comment: "")
+        case .unsupportedSystem: NSLocalizedString("update.error.system", comment: "")
         case .notReplaceable: NSLocalizedString("update.error.location", comment: "")
         }
     }
@@ -276,6 +278,12 @@ nonisolated enum UpdateInstaller {
               let actual = info["CFBundleShortVersionString"] as? String,
               OrbitRelease.isVersion(actual, sameAs: version),
               OrbitRelease.isVersion(actual, newerThan: currentVersion) else { throw UpdateError.wrongVersion }
+        // An app that needs a newer macOS would replace this one and then refuse to open.
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        if let minimum = info["LSMinimumSystemVersion"] as? String,
+           OrbitRelease.isVersion(minimum, newerThan: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)") {
+            throw UpdateError.unsupportedSystem
+        }
     }
 
     private static func isSigned(_ file: URL, satisfying text: String) -> Bool {

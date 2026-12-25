@@ -256,7 +256,7 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func show() {
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 }

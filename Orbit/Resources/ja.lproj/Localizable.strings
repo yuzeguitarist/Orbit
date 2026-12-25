@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "Shift を押すとクリップボードを表示";
 "update.installed" = "Orbit をアップデートしました。終了して開き直すと完了します。";
 "update.error.version" = "ダウンロードしたアプリが公開されたバージョンと一致しないため、インストールしませんでした。";
+"update.error.system" = "新しいバージョンにはより新しい macOS が必要なため、インストールしませんでした。";

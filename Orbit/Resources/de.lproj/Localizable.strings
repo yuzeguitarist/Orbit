@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "Für die Zwischenablage Shift antippen";
 "update.installed" = "Orbit wurde aktualisiert. Zum Abschließen beenden und erneut öffnen.";
 "update.error.version" = "Die geladene App entspricht nicht der angekündigten Version und wurde nicht installiert.";
+"update.error.system" = "Die neue Version benötigt ein neueres macOS und wurde nicht installiert.";

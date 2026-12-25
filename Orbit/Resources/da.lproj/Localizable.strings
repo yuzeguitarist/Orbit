@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "Tryk på Shift for udklipsholderen";
 "update.installed" = "Orbit er opdateret. Slut og åbn igen for at gøre det færdigt.";
 "update.error.version" = "Den hentede app svarer ikke til den annoncerede version og blev ikke installeret.";
+"update.error.system" = "Den nye version kræver en nyere macOS og blev ikke installeret.";

@@ -140,3 +140,4 @@
 "ring.open_clipboard" = "Touchez Maj pour le presse-papiers";
 "update.installed" = "Orbit a été mis à jour. Quittez l’app et rouvrez-la pour terminer.";
 "update.error.version" = "L’app téléchargée ne correspond pas à la version annoncée. Elle n’a pas été installée.";
+"update.error.system" = "La nouvelle version nécessite un macOS plus récent. Elle n’a pas été installée.";

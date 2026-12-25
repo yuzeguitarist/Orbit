@@ -339,6 +339,14 @@ struct RingTransitionTests {
         #expect(model.fileDragState == .idle)
     }
 
+    /// The system narrows a drag's operations to the one a held modifier stands for, and Orbit's triggers are modifiers.
+    @Test(arguments: [(NSEvent.ModifierFlags.option, NSDragOperation.copy), (.command, .generic), (.control, .link)])
+    func holdingTheTriggerStillAllowsSharingAndTrash(modifier: NSEvent.ModifierFlags, mask: NSDragOperation) {
+        #expect(DragDropContainerView.allowedOperations(mask, modifiers: modifier) == [.copy, .move])
+        #expect(DragDropContainerView.allowedOperations(mask, modifiers: []) == mask)
+        #expect(DragDropContainerView.allowedOperations([], modifiers: modifier).isEmpty)
+    }
+
     @Test func changingDragPermissionsUpdatesTheOfferedAction() {
         let model = OrbitViewModel()
         let files = [URL.temporaryDirectory.appending(path: UUID().uuidString)]
