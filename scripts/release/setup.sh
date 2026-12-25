@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gives the Release workflow what it signs and notarizes with. The owner of the repository runs this once, on the
-# Mac that has the Developer ID certificate, and again when the certificate or the key is replaced.
+# Mac that has the Developer ID certificate, and again when the certificate or the key is replaced. Apple issues the
+# certificate for one year. The key does not expire.
 #
 #   scripts/release/setup.sh
 #

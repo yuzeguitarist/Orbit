@@ -38,10 +38,16 @@ func certificate(of identity: SecIdentity) -> SecCertificate {
     return certificate!
 }
 
-let matches = (found as! [SecIdentity]).filter { SecCertificateCopySubjectSummary(certificate(of: $0)) as String? == name }
-guard matches.count == 1, let identity = matches.first else {
-    fail("\(matches.count) certificates with a private key are named \(name)")
+func expiry(of identity: SecIdentity) -> Date {
+    SecCertificateCopyNotValidAfterDate(certificate(of: identity)) as Date? ?? .distantPast
 }
+
+// Apple renews these certificates every year under the same name, so an old one can still be there.
+let matches = (found as! [SecIdentity]).filter { SecCertificateCopySubjectSummary(certificate(of: $0)) as String? == name }
+guard let identity = matches.max(by: { expiry(of: $0) < expiry(of: $1) }) else {
+    fail("no certificate with a private key is named \(name)")
+}
+FileHandle.standardError.write(Data("Using the certificate that expires on \(expiry(of: identity).formatted(.iso8601.year().month().day()))\n".utf8))
 
 // The issuers, without the root, which every Mac has.
 var trust: SecTrust?
