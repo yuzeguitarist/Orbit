@@ -119,15 +119,25 @@ struct ClipboardCardView: View {
                 // Break long hosts after a dot instead of inside a word.
                 caption(link.shortHost.replacing(".", with: ".\u{200B}"), lines: 2)
             }
-        } else if item.itemTypeValue == .code, !item.codeLines.isEmpty {
-            CodeExcerpt(lines: Array(item.codeLines.prefix(4)), fontSize: detailSize)
-                .foregroundColor(primaryTextColor)
-        } else if !item.snippet.isEmpty, item.itemTypeValue != .image, item.itemTypeValue != .color {
-            Text(item.snippet)
-                .font(.system(size: item.snippet.count <= 6 ? textSize + 3 : textSize))
-                .foregroundColor(primaryTextColor)
-                .lineLimit(3)
-                .multilineTextAlignment(.center)
+        } else if item.itemTypeValue == .code {
+            let lines = item.codeLines
+            if !lines.isEmpty {
+                CodeExcerpt(lines: Array(lines.prefix(4)), fontSize: detailSize)
+                    .foregroundColor(primaryTextColor)
+            } else {
+                symbol(fallbackSymbol, size: contentHeight * 0.6)
+            }
+        } else if item.itemTypeValue != .image, item.itemTypeValue != .color {
+            let textSnippet = item.snippet
+            if !textSnippet.isEmpty {
+                Text(textSnippet)
+                    .font(.system(size: textSnippet.count <= 6 ? textSize + 3 : textSize))
+                    .foregroundColor(primaryTextColor)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
+            } else {
+                symbol(fallbackSymbol, size: contentHeight * 0.6)
+            }
         } else {
             symbol(fallbackSymbol, size: contentHeight * 0.6)
         }

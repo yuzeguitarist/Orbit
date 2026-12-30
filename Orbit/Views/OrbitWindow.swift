@@ -335,8 +335,16 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
                 : min(max(windowOrigin.y, screenFrame.minY), screenFrame.maxY - windowSize.height)
         )
 
+        let frame = NSRect(origin: clampedOrigin, size: windowSize)
+        if let existingPanel = panel {
+            existingPanel.setFrame(frame, display: false)
+            existingPanel.delegate = self
+            existingPanel.makeKeyAndOrderFront(nil)
+            return
+        }
+
         let panel = OrbitPanel(
-            contentRect: NSRect(origin: clampedOrigin, size: windowSize),
+            contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -405,7 +413,6 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         removeEventMonitors()
         panel?.delegate = nil
         panel?.orderOut(nil)
-        panel = nil
         ringCoordinator.resetAfterDismiss()
         if !reopening { HotKeyService.shared.notifyOrbitDismissed() }
 

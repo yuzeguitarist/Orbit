@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct OrbitRingContainerView: View {
-    @ObservedObject var coordinator: OrbitRingCoordinator
+    let coordinator: OrbitRingCoordinator
     let onCommit: () -> Void
     let onCancel: () -> Void
 

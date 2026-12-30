@@ -5,22 +5,23 @@
 //  Created by Yuze Pan on 1/10/26.
 //
 
-import Combine
 import CoreGraphics
 import Foundation
+import Observation
 
 @MainActor
-final class OrbitRingCoordinator: ObservableObject {
+@Observable
+final class OrbitRingCoordinator {
     enum Mode {
         case apps
         case clipboard
     }
 
-    @Published private(set) var mode: Mode = .apps
+    private(set) var mode: Mode = .apps
 
-    let appViewModel = OrbitViewModel()
-    let clipboardViewModel: ClipboardRingViewModel
-    private var destination: Mode?
+    @ObservationIgnored let appViewModel = OrbitViewModel()
+    @ObservationIgnored let clipboardViewModel: ClipboardRingViewModel
+    @ObservationIgnored private var destination: Mode?
 
     var isTransitioning: Bool { destination != nil }
 

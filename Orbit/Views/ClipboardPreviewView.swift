@@ -90,14 +90,15 @@ struct ClipboardPreviewView: View {
                 }
             }
         } else if let link = item.link {
+            let shortPath = link.shortPath
             VStack(spacing: 4) {
                 Text(link.shortHost)
                     .font(.system(size: fontSize + 1, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .truncationMode(.middle)
-                if !link.shortPath.isEmpty {
-                    Text(link.shortPath)
+                if !shortPath.isEmpty {
+                    Text(shortPath)
                         .font(.system(size: fontSize - 1.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
@@ -105,26 +106,36 @@ struct ClipboardPreviewView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-        } else if item.itemTypeValue == .code, !item.codeLines.isEmpty {
-            CodeExcerpt(lines: Array(item.codeLines.prefix(7)), fontSize: fontSize - 2.5)
-        } else if item.snippet.isEmpty {
-            // Only spaces or line breaks were copied.
-            Text(item.subtitle ?? item.title)
-                .font(.system(size: fontSize))
-                .foregroundStyle(.secondary)
+        } else if item.itemTypeValue == .code {
+            let lines = item.codeLines
+            if !lines.isEmpty {
+                CodeExcerpt(lines: Array(lines.prefix(7)), fontSize: fontSize - 2.5)
+            } else {
+                Text(item.subtitle ?? item.title)
+                    .font(.system(size: fontSize))
+                    .foregroundStyle(.secondary)
+            }
         } else {
-            // Short notes get large type. Long ones shrink before they are cut.
-            ViewThatFits(in: .vertical) {
-                passage(size: fontSize + 1.5).fixedSize(horizontal: false, vertical: true)
-                passage(size: fontSize).fixedSize(horizontal: false, vertical: true)
-                passage(size: max(10, fontSize - 1.5)).fixedSize(horizontal: false, vertical: true)
-                passage(size: max(10, fontSize - 2.5))
+            let textSnippet = item.snippet
+            if textSnippet.isEmpty {
+                // Only spaces or line breaks were copied.
+                Text(item.subtitle ?? item.title)
+                    .font(.system(size: fontSize))
+                    .foregroundStyle(.secondary)
+            } else {
+                // Short notes get large type. Long ones shrink before they are cut.
+                ViewThatFits(in: .vertical) {
+                    passage(textSnippet, size: fontSize + 1.5).fixedSize(horizontal: false, vertical: true)
+                    passage(textSnippet, size: fontSize).fixedSize(horizontal: false, vertical: true)
+                    passage(textSnippet, size: max(10, fontSize - 1.5)).fixedSize(horizontal: false, vertical: true)
+                    passage(textSnippet, size: max(10, fontSize - 2.5))
+                }
             }
         }
     }
 
-    private func passage(size: CGFloat) -> some View {
-        Text(item.snippet)
+    private func passage(_ text: String, size: CGFloat) -> some View {
+        Text(text)
             .font(.system(size: size))
             .lineSpacing(1)
             .multilineTextAlignment(.leading)
