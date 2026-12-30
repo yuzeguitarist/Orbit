@@ -8,10 +8,15 @@
 import AppKit
 import Combine
 import Foundation
+import os.lock
 
 /// 全局热键监听服务。事件和计时器都在主线程处理，避免取消后又触发切换。
 final class HotKeyService: ObservableObject {
     static let shared = HotKeyService()
+
+    private static let toggleModeNotification = NSNotification.Name("OrbitToggleMode")
+    private static let shouldShowNotification = NSNotification.Name("OrbitShouldShow")
+    private static let cycleSelectionNotification = NSNotification.Name("OrbitCycleSelection")
 
     @Published private(set) var hasPermission = false
 
@@ -22,8 +27,30 @@ final class HotKeyService: ObservableObject {
     private var runLoopSource: CFRunLoopSource?
     private var activationObserver: AnyCancellable?
     private var longPressTimer: DispatchWorkItem?
+    private var cachedConfiguration: HotKeyState.Configuration?
+    private let configDirty = OSAllocatedUnfairLock(initialState: true)
+    private var defaultsObserver: NSObjectProtocol?
 
-    private init() {}
+    private init() {
+        let dirty = configDirty
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            dirty.withLock { $0 = true }
+        }
+    }
+
+    private func currentConfiguration() -> HotKeyState.Configuration {
+        if let cachedConfiguration, !configDirty.withLock({ $0 }) {
+            return cachedConfiguration
+        }
+        configDirty.withLock { $0 = false }
+        let configuration = HotKeyState.Configuration.current
+        cachedConfiguration = configuration
+        return configuration
+    }
 
     func startListening(promptForPermission: Bool = false) {
         let granted = Self.checkAccessibilityPermission(prompt: promptForPermission)
@@ -136,20 +163,20 @@ final class HotKeyService: ObservableObject {
         case .flagsChanged:
             // A busy main run loop can deliver two widely separated taps back-to-back.
             let time = TimeInterval(event.timestamp) / 1_000_000_000
-            perform(state.flagsChanged(flags, at: time, config: .current))
+            perform(state.flagsChanged(flags, at: time, config: currentConfiguration()))
             if keyCode == 56 || keyCode == 60 {
                 let both = UInt(NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK)
                 let shift = state.shiftChanged(pressed: flags.contains(.shift), bothPressed: flags.rawValue & both == both,
                                                presentationIsVisible: presentationVisible)
                 if shift.toggle {
-                    NotificationCenter.default.post(name: NSNotification.Name("OrbitToggleMode"), object: nil)
+                    NotificationCenter.default.post(name: Self.toggleModeNotification, object: nil)
                 }
                 if shift.consumed { return nil }
             }
         case .keyDown:
             let result = state.keyDown(keyCode, flags: flags,
                                        isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
-                                       config: .current, presentationIsVisible: presentationVisible)
+                                       config: currentConfiguration(), presentationIsVisible: presentationVisible)
             perform(result.actions)
             if result.consumed { return nil }
         default:
@@ -159,13 +186,14 @@ final class HotKeyService: ObservableObject {
     }
 
     private func perform(_ actions: [HotKeyState.Action]) {
+        guard !actions.isEmpty else { return }
         for action in actions {
             switch action {
             case .scheduleHold(let threshold):
                 cancelTimer()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self else { return }
-                    self.perform(self.state.holdElapsed(config: .current))
+                    self.perform(self.state.holdElapsed(config: self.currentConfiguration()))
                 }
                 longPressTimer = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + threshold, execute: work)
@@ -174,17 +202,17 @@ final class HotKeyService: ObservableObject {
             case .show(let source):
                 presentationVisible = true
                 NotificationCenter.default.post(
-                    name: NSNotification.Name("OrbitShouldShow"), object: nil,
+                    name: Self.shouldShowNotification, object: nil,
                     userInfo: ["show": true, "location": NSEvent.mouseLocation, "trigger": source.notificationName]
                 )
             case .dismiss(let activate):
                 NotificationCenter.default.post(
-                    name: NSNotification.Name("OrbitShouldShow"), object: nil,
+                    name: Self.shouldShowNotification, object: nil,
                     userInfo: ["show": false, "activate": activate]
                 )
             case .cycle(let previous):
                 NotificationCenter.default.post(
-                    name: NSNotification.Name("OrbitCycleSelection"), object: nil,
+                    name: Self.cycleSelectionNotification, object: nil,
                     userInfo: ["direction": previous ? "previous" : "next"]
                 )
             }

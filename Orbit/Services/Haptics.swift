@@ -1,4 +1,6 @@
 import AppKit
+import Foundation
+import os.lock
 
 /// Trackpad taps for the ring. Macs without a Force Touch trackpad, and fingers off the trackpad, feel nothing.
 enum Haptics {
@@ -11,8 +13,37 @@ enum Haptics {
         case drop
     }
 
+    private final class EnabledCache {
+        private var cached: Bool?
+        private let dirty = OSAllocatedUnfairLock(initialState: true)
+        private var observer: NSObjectProtocol?
+
+        init() {
+            let dirtyLock = dirty
+            observer = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification,
+                object: nil,
+                queue: nil
+            ) { _ in
+                dirtyLock.withLock { $0 = true }
+            }
+        }
+
+        func isEnabled() -> Bool {
+            if let cached, !dirty.withLock({ $0 }) {
+                return cached
+            }
+            dirty.withLock { $0 = false }
+            let value = OrbitConfig.defaults.object(forKey: OrbitConfig.DefaultsKey.hoverFeedback) as? Bool ?? true
+            cached = value
+            return value
+        }
+    }
+
+    private static let enabledCache = EnabledCache()
+
     static var isEnabled: Bool {
-        OrbitConfig.defaults.object(forKey: OrbitConfig.DefaultsKey.hoverFeedback) as? Bool ?? true
+        enabledCache.isEnabled()
     }
 
     /// Replaced by tests, which cannot feel the trackpad.

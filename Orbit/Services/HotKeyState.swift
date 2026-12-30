@@ -66,17 +66,34 @@ struct HotKeyState {
     }
 
     mutating func cancel(presentationIsVisible: Bool = false) -> [Action] {
+        var actions: [Action] = []
+        cancel(presentationIsVisible: presentationIsVisible, into: &actions)
+        return actions
+    }
+
+    private mutating func cancel(presentationIsVisible: Bool = false, into actions: inout [Action]) {
         let wasVisible = isVisible || presentationIsVisible
         activeSource = nil
         shiftTapPending = false
         interrupted = true
         holdIsArmed = false
         firstTapReleasedAt = nil
-        return [.cancelHold] + (wasVisible ? [.dismiss(activate: false)] : [])
+        if wasVisible {
+            if actions.isEmpty {
+                actions = [.cancelHold, .dismiss(activate: false)]
+            } else {
+                actions.reserveCapacity(actions.count + 2)
+                actions.append(.cancelHold)
+                actions.append(.dismiss(activate: false))
+            }
+        } else {
+            actions.append(.cancelHold)
+        }
     }
 
     mutating func flagsChanged(_ flags: NSEvent.ModifierFlags, at time: TimeInterval, config: Configuration) -> [Action] {
-        var actions = updateConfiguration(config)
+        var actions: [Action] = []
+        updateConfiguration(config, into: &actions)
         if ownsShift, flags.contains(.shift) { shiftTapPending = false }
         if let source = activeSource {
             let required: NSEvent.ModifierFlags
@@ -107,7 +124,7 @@ struct HotKeyState {
                 actions.append(.scheduleHold(config.threshold))
             }
         } else if pressed, others, !isVisible {
-            actions += interruptHold()
+            interruptHold(into: &actions)
         } else if !pressed, modifierHeld {
             modifierHeld = false
             holdIsArmed = false
@@ -146,13 +163,17 @@ struct HotKeyState {
 
     mutating func keyDown(_ code: UInt16, flags: NSEvent.ModifierFlags, isRepeat: Bool, config: Configuration,
                           presentationIsVisible: Bool = false) -> (consumed: Bool, actions: [Action]) {
-        var actions = updateConfiguration(config)
+        var actions: [Action] = []
+        updateConfiguration(config, into: &actions)
         shiftTapPending = false
         let modifiers = flags.intersection(TriggerShortcut.allowedModifierFlags)
         let cmdTab = config.cmdTabEnabled && code == 48 &&
             (modifiers == .command || modifiers == [.command, .shift])
         if isRepeat {
-            guard consumedKeys.contains(code) else { return (false, actions + interruptHold()) }
+            guard !consumedKeys.isEmpty, consumedKeys.contains(code) else {
+                interruptHold(into: &actions)
+                return (false, actions)
+            }
             if cmdTab, activeSource == .cmdTab || activeSource == .cmdShiftTab {
                 actions.append(.cycle(previous: modifiers.contains(.shift)))
             }
@@ -160,19 +181,20 @@ struct HotKeyState {
         }
 
         // A fresh press ends ownership of the previous press even when its key-up was lost.
-        consumedKeys.remove(code)
+        if !consumedKeys.isEmpty { consumedKeys.remove(code) }
         if code == 53, isVisible || presentationIsVisible {
             consumedKeys.insert(code)
-            return (true, actions + cancel(presentationIsVisible: presentationIsVisible))
+            cancel(presentationIsVisible: presentationIsVisible, into: &actions)
+            return (true, actions)
         }
         if let shortcut = config.customShortcut, code == shortcut.keyCode, modifiers == shortcut.modifiers {
             consumedKeys.insert(code)
             if case .custom = activeSource {
-                actions += cancel()
+                cancel(into: &actions)
             } else if isVisible {
                 activeSource = .custom(shortcut)
             } else {
-                actions += show(.custom(shortcut))
+                show(.custom(shortcut), into: &actions)
             }
             return (true, actions)
         }
@@ -183,48 +205,58 @@ struct HotKeyState {
                 activeSource = .cmdTab
                 actions.append(.cycle(previous: previous))
             } else {
-                actions += show(previous ? .cmdShiftTab : .cmdTab)
+                show(previous ? .cmdShiftTab : .cmdTab, into: &actions)
             }
             return (true, actions)
         }
-        return (false, actions + interruptHold())
+        interruptHold(into: &actions)
+        return (false, actions)
     }
 
-    private mutating func interruptHold() -> [Action] {
+    private mutating func interruptHold(into actions: inout [Action]) {
         firstTapReleasedAt = nil
-        guard modifierHeld, !isVisible else { return [] }
+        guard modifierHeld, !isVisible else { return }
         interrupted = true
-        guard holdIsArmed else { return [] }
+        guard holdIsArmed else { return }
         holdIsArmed = false
-        return [.cancelHold]
+        actions.append(.cancelHold)
     }
 
     mutating func keyUp(_ code: UInt16) -> Bool {
-        consumedKeys.remove(code) != nil
+        guard !consumedKeys.isEmpty else { return false }
+        return consumedKeys.remove(code) != nil
     }
 
     mutating func holdElapsed(config: Configuration) -> [Action] {
         guard configuration == config, holdIsArmed, modifierHeld, !interrupted, !isVisible else { return [] }
-        return show(.modifier(config.modifier))
+        var actions: [Action] = []
+        show(.modifier(config.modifier), into: &actions)
+        return actions
     }
 
-    private mutating func show(_ source: Source) -> [Action] {
+    private mutating func show(_ source: Source, into actions: inout [Action]) {
         activeSource = source
         shiftTapPending = false
         holdIsArmed = false
         interrupted = true
         firstTapReleasedAt = nil
-        return [.cancelHold, .show(source)]
+        if actions.isEmpty {
+            actions = [.cancelHold, .show(source)]
+        } else {
+            actions.reserveCapacity(actions.count + 2)
+            actions.append(.cancelHold)
+            actions.append(.show(source))
+        }
     }
 
-    private mutating func updateConfiguration(_ config: Configuration) -> [Action] {
-        guard configuration != config else { return [] }
+    private mutating func updateConfiguration(_ config: Configuration, into actions: inout [Action]) {
+        guard configuration != config else { return }
         configuration = config
         modifierHeld = false
         interrupted = false
         holdIsArmed = false
         pressStartedAt = nil
         firstTapReleasedAt = nil
-        return [.cancelHold]
+        actions.append(.cancelHold)
     }
 }
