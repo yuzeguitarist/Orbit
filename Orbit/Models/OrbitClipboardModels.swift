@@ -62,78 +62,80 @@ extension OrbitClipboardSummary {
 
     /// A passage without the blank lines that would waste the space on a card.
     var snippet: String {
-        let title = displayTitle
-        let marker = "\n..."
-        let text = title.hasSuffix(marker) ? title.dropLast(marker.count) : title[...]
-        let utf8 = text.utf8
-        let end = text.endIndex
+        var title = displayTitle
+        title.makeContiguousUTF8()
+        let utf8 = title.utf8
+        let fullCount = utf8.count
+        let trimMarker = title.hasSuffix("\n...")
+        let limitBytes = trimMarker ? fullCount - 4 : fullCount
+        guard limitBytes > 0 else { return "" }
 
-        var result = ""
-        result.reserveCapacity(min(utf8.count, 244))
-        var hasWord = false
-        var pendingSpace = false
-        var charCount = 0
-        var i = text.startIndex
-        var runStart = i
+        return utf8.withContiguousStorageIfAvailable { buf -> String in
+            // Output is at most limitBytes (for <= 240 chars) + 3 bytes for "…".
+            var out: [UInt8] = []
+            out.reserveCapacity(min(limitBytes, 256) + 3)
+            var hasWord = false
+            var pendingSpace = false
+            var charCount = 0
+            var i = 0
 
-        while i < end && charCount < 240 {
-            let b = utf8[i]
-            let next = utf8.index(after: i)
-            if b < 0x80 && (next == end || utf8[next] < 0x80) {
-                if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
-                    if runStart < i {
-                        if pendingSpace {
-                            result.append(" ")
-                            pendingSpace = false
-                        }
-                        result.append(contentsOf: text[runStart..<i])
-                        hasWord = true
-                    }
-                    if hasWord { pendingSpace = true }
-                    if b == 0x0D && next < end && utf8[next] == 0x0A {
-                        i = utf8.index(after: next)
+            while i < limitBytes && charCount < 240 {
+                let b = buf[i]
+                let next = i &+ 1
+                if b < 0x80 && (next == limitBytes || buf[next] < 0x80) {
+                    if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                        if hasWord { pendingSpace = true }
+                        i = (b == 0x0D && next < limitBytes && buf[next] == 0x0A) ? (next &+ 1) : next
+                        charCount &+= 1
                     } else {
-                        i = next
-                    }
-                    runStart = i
-                    charCount += 1
-                } else {
-                    i = next
-                    charCount += 1
-                }
-            } else {
-                let nextChar = text.index(after: i)
-                if text[i].isWhitespace {
-                    if runStart < i {
                         if pendingSpace {
-                            result.append(" ")
+                            out.append(0x20)
                             pendingSpace = false
                         }
-                        result.append(contentsOf: text[runStart..<i])
+                        let runStart = i
+                        i = next
+                        charCount &+= 1
+                        while i < limitBytes && charCount < 240 {
+                            let c = buf[i]
+                            let cn = i &+ 1
+                            if c < 0x80 && (cn == limitBytes || buf[cn] < 0x80) {
+                                if c == 0x20 || (c >= 0x09 && c <= 0x0D) { break }
+                                i = cn
+                                charCount &+= 1
+                            } else {
+                                break
+                            }
+                        }
+                        out.append(contentsOf: UnsafeBufferPointer(rebasing: buf[runStart..<i]))
                         hasWord = true
                     }
-                    if hasWord { pendingSpace = true }
-                    i = nextChar
-                    runStart = i
                 } else {
-                    i = nextChar
+                    let sIdx = utf8.index(utf8.startIndex, offsetBy: i)
+                    let nextCharIdx = title.index(after: sIdx)
+                    let nextByte = utf8.distance(from: utf8.startIndex, to: nextCharIdx)
+                    if title[sIdx].isWhitespace {
+                        if hasWord { pendingSpace = true }
+                    } else {
+                        if pendingSpace {
+                            out.append(0x20)
+                            pendingSpace = false
+                        }
+                        out.append(contentsOf: UnsafeBufferPointer(rebasing: buf[i..<nextByte]))
+                        hasWord = true
+                    }
+                    i = nextByte
+                    charCount &+= 1
                 }
-                charCount += 1
             }
-        }
 
-        if runStart < i {
-            if pendingSpace {
-                result.append(" ")
+            if i < fullCount && hasWord {
+                // UTF-8 encoding of U+2026 ("…")
+                out.append(0xE2)
+                out.append(0x80)
+                out.append(0xA6)
             }
-            result.append(contentsOf: text[runStart..<i])
-            hasWord = true
-        }
-
-        if i < title.endIndex && hasWord {
-            result.append("…")
-        }
-        return result
+            return String(decoding: out, as: UTF8.self)
+        } ?? ""
     }
 
     /// The first lines of code with their indentation reduced to one step per level, so the code itself stays in view.
@@ -260,79 +262,78 @@ extension OrbitClipboardSummary {
     }
 
     private static func color(hex text: String) -> Color? {
-        let utf8 = text.utf8
-        var start = text.startIndex
-        var end = text.endIndex
-        // Fast trim for ASCII whitespace; fall back to Foundation trimming only on non-ASCII boundary bytes.
-        while start < end {
-            let b = utf8[start]
-            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
-                utf8.formIndex(after: &start)
-            } else if b >= 0x80 {
-                return colorFallback(hex: text)
-            } else {
-                break
+        var contiguous = text
+        contiguous.makeContiguousUTF8()
+        enum ParseOutcome {
+            case parsed(UInt32, UInt32, UInt32, UInt32)
+            case invalid
+            case needsUnicodeTrim
+        }
+        let outcome: ParseOutcome = contiguous.utf8.withContiguousStorageIfAvailable { buf in
+            var start = 0
+            var end = buf.count
+            while start < end {
+                let b = buf[start]
+                if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                    start &+= 1
+                } else if b >= 0x80 {
+                    return .needsUnicodeTrim
+                } else {
+                    break
+                }
             }
-        }
-        while end > start {
-            let prev = utf8.index(before: end)
-            let b = utf8[prev]
-            if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
-                end = prev
-            } else if b >= 0x80 {
-                return colorFallback(hex: text)
-            } else {
-                break
+            while end > start {
+                let b = buf[end &- 1]
+                if b == 0x20 || (b >= 0x09 && b <= 0x0D) {
+                    end &-= 1
+                } else if b >= 0x80 {
+                    return .needsUnicodeTrim
+                } else {
+                    break
+                }
             }
-        }
-        guard start < end else { return nil }
-        if utf8[start] == 0x23 { // '#'
-            utf8.formIndex(after: &start)
-        }
-        let count = utf8.distance(from: start, to: end)
-        guard count == 3 || count == 6 || count == 8 else { return nil }
+            guard start < end else { return .invalid }
+            if buf[start] == 0x23 { // '#'
+                start &+= 1
+            }
+            let count = end &- start
+            switch count {
+            case 3:
+                guard let n0 = hexNibble(buf[start]),
+                      let n1 = hexNibble(buf[start &+ 1]),
+                      let n2 = hexNibble(buf[start &+ 2]) else { return .invalid }
+                return .parsed((n0 << 4) | n0, (n1 << 4) | n1, (n2 << 4) | n2, 0xFF)
+            case 6:
+                guard let n0 = hexNibble(buf[start]),
+                      let n1 = hexNibble(buf[start &+ 1]),
+                      let n2 = hexNibble(buf[start &+ 2]),
+                      let n3 = hexNibble(buf[start &+ 3]),
+                      let n4 = hexNibble(buf[start &+ 4]),
+                      let n5 = hexNibble(buf[start &+ 5]) else { return .invalid }
+                return .parsed((n0 << 4) | n1, (n2 << 4) | n3, (n4 << 4) | n5, 0xFF)
+            case 8:
+                guard let n0 = hexNibble(buf[start]),
+                      let n1 = hexNibble(buf[start &+ 1]),
+                      let n2 = hexNibble(buf[start &+ 2]),
+                      let n3 = hexNibble(buf[start &+ 3]),
+                      let n4 = hexNibble(buf[start &+ 4]),
+                      let n5 = hexNibble(buf[start &+ 5]),
+                      let n6 = hexNibble(buf[start &+ 6]),
+                      let n7 = hexNibble(buf[start &+ 7]) else { return .invalid }
+                return .parsed((n0 << 4) | n1, (n2 << 4) | n3, (n4 << 4) | n5, (n6 << 4) | n7)
+            default:
+                return .invalid
+            }
+        } ?? .needsUnicodeTrim
 
-        var nibbles = (UInt32(0), UInt32(0), UInt32(0), UInt32(0), UInt32(0), UInt32(0), UInt32(0), UInt32(0))
-        var idx = start
-        var n = 0
-        while idx < end {
-            guard let v = hexNibble(utf8[idx]) else { return nil }
-            switch n {
-            case 0: nibbles.0 = v
-            case 1: nibbles.1 = v
-            case 2: nibbles.2 = v
-            case 3: nibbles.3 = v
-            case 4: nibbles.4 = v
-            case 5: nibbles.5 = v
-            case 6: nibbles.6 = v
-            default: nibbles.7 = v
-            }
-            n += 1
-            utf8.formIndex(after: &idx)
+        switch outcome {
+        case .parsed(let r, let g, let b, let a):
+            return Color(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, opacity: Double(a) / 255)
+        case .invalid:
+            return nil
+        case .needsUnicodeTrim:
+            return colorFallback(hex: text)
         }
-
-        let r: UInt32
-        let g: UInt32
-        let b: UInt32
-        let a: UInt32
-        switch count {
-        case 3:
-            r = (nibbles.0 << 4) | nibbles.0
-            g = (nibbles.1 << 4) | nibbles.1
-            b = (nibbles.2 << 4) | nibbles.2
-            a = 0xFF
-        case 6:
-            r = (nibbles.0 << 4) | nibbles.1
-            g = (nibbles.2 << 4) | nibbles.3
-            b = (nibbles.4 << 4) | nibbles.5
-            a = 0xFF
-        default:
-            r = (nibbles.0 << 4) | nibbles.1
-            g = (nibbles.2 << 4) | nibbles.3
-            b = (nibbles.4 << 4) | nibbles.5
-            a = (nibbles.6 << 4) | nibbles.7
-        }
-        return Color(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, opacity: Double(a) / 255)
     }
 
     private static func colorFallback(hex text: String) -> Color? {

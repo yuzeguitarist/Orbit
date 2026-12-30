@@ -44,30 +44,42 @@ struct AppInfo: Hashable {
     private nonisolated static func firstLetter(of name: String) -> Character? {
         // ASCII bytes are fixed points of Latin transliteration and diacritic stripping:
         // ASCII letters stay identical and ASCII non-letters never produce letters.
-        let utf8 = name.utf8
-        var index = utf8.startIndex
-        while index < utf8.endIndex {
-            let byte = utf8[index]
-            if byte < 0x80 {
-                if byte >= 0x41 && byte <= 0x5A {
-                    return Character(UnicodeScalar(byte))
+        var contiguous = name
+        contiguous.makeContiguousUTF8()
+        let utf8 = contiguous.utf8
+        let scan: Int? = utf8.withContiguousStorageIfAvailable { buf in
+            var i = 0
+            let count = buf.count
+            while i < count {
+                let byte = buf[i]
+                if byte < 0x80 {
+                    if byte >= 0x41 && byte <= 0x5A {
+                        return -Int(byte)
+                    }
+                    if byte >= 0x61 && byte <= 0x7A {
+                        return -Int(byte &- 32)
+                    }
+                    i &+= 1
+                } else {
+                    return i
                 }
-                if byte >= 0x61 && byte <= 0x7A {
-                    return Character(UnicodeScalar(byte &- 32))
-                }
-                utf8.formIndex(after: &index)
-            } else {
-                let tail = String(name[index...])
-                let cacheKey = tail as NSString
-                if let cached = transliteratedLetterCache.object(forKey: cacheKey) {
-                    return cached.letter
-                }
-                let letter = transliteratedFirstLetter(of: tail)
-                transliteratedLetterCache.setObject(LetterBox(letter), forKey: cacheKey)
-                return letter
             }
+            return nil
+        } ?? nil
+
+        guard let result = scan else { return nil }
+        if result < 0 {
+            return Character(UnicodeScalar(UInt8(-result)))
         }
-        return nil
+        let nonAsciiIndex = utf8.index(utf8.startIndex, offsetBy: result)
+        let tail = String(contiguous[nonAsciiIndex...])
+        let cacheKey = tail as NSString
+        if let cached = transliteratedLetterCache.object(forKey: cacheKey) {
+            return cached.letter
+        }
+        let letter = transliteratedFirstLetter(of: tail)
+        transliteratedLetterCache.setObject(LetterBox(letter), forKey: cacheKey)
+        return letter
     }
 
     private nonisolated static func transliteratedFirstLetter(of text: String) -> Character? {
