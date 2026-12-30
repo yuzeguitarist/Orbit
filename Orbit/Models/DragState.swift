@@ -82,9 +82,14 @@ struct OpeningHover {
     private var origin: CGPoint = .zero
     private var index: Int?
 
-    /// Starts over when a ring opens and when the keyboard selects a card.
+    /// Starts over when a ring opens and when the keyboard selects a card while opening.
     mutating func reset() {
         origin = pointer()
+        index = nil
+    }
+
+    /// Discards any pending opening-hover target once the ring is already open.
+    mutating func clear() {
         index = nil
     }
 
@@ -99,9 +104,10 @@ struct OpeningHover {
     /// Keeps the card until the pointer has travelled far enough. Near a screen edge the ring can open with a card
     /// already under the pointer, which then never enters it again.
     mutating func take() -> Int? {
+        guard let index else { return nil }
         let location = pointer()
         guard hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel else { return nil }
-        defer { index = nil }
+        self.index = nil
         return index
     }
 }

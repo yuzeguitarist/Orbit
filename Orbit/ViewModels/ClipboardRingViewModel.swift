@@ -74,7 +74,9 @@ final class ClipboardRingViewModel {
     }
 
     var canCommitOnRelease: Bool {
-        loadState == .loaded && !requiresExplicitSelection && actionableSelection != nil
+        guard loadState == .loaded, !requiresExplicitSelection, canSelectItem else { return false }
+        let idx = selectedIndex
+        return idx >= 0 && idx < items.count
     }
 
     var canSwitchRing: Bool {
@@ -329,7 +331,11 @@ final class ClipboardRingViewModel {
     func selectByIndex(_ index: Int) -> Bool {
         guard canSelectItem, items.indices.contains(index) else { return false }
         requiresExplicitSelection = false
-        openingHover.reset()
+        if isFullyExpanded {
+            openingHover.clear()
+        } else {
+            openingHover.reset()
+        }
         loadState = .loaded
         selectedIndex = index
         return true
@@ -342,8 +348,16 @@ final class ClipboardRingViewModel {
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        openingHover.update(index, isInside: isInside)
-        if isFullyExpanded, isInside { hoverByIndex(index) }
+        if isFullyExpanded {
+            if isInside {
+                openingHover.clear()
+                hoverByIndex(index)
+            } else {
+                openingHover.update(index, isInside: false)
+            }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
     }
 
     func pointerMoved() {

@@ -47,7 +47,8 @@ final class OrbitViewModel {
     @ObservationIgnored private var requiresExplicitSelection = false
 
     var canCommitOnRelease: Bool {
-        selectedApp != nil && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
+        let idx = selectedIndex
+        return idx >= 0 && idx < apps.count && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
     }
 
     /// 文件拖拽状态
@@ -271,19 +272,34 @@ final class OrbitViewModel {
     func selectByIndex(_ index: Int) {
         guard apps.indices.contains(index), !isVortexVisible else { return }
         requiresExplicitSelection = false
-        openingHover.reset()
+        if isFullyExpanded {
+            openingHover.clear()
+        } else {
+            openingHover.reset()
+        }
         selectedIndex = index
     }
 
     func hoverByIndex(_ index: Int) {
-        guard !isVortexVisible, !requiresExplicitSelection, visibleApps.indices.contains(index), selectedIndex != index else { return }
+        guard !isVortexVisible, !requiresExplicitSelection else { return }
+        let start = pageIndex * OrbitConfig.maxVisibleCards
+        let end = min(apps.count, start + OrbitConfig.maxVisibleCards)
+        guard index >= start && index < end, selectedIndex != index else { return }
         selectedIndex = index
         Haptics.play(.selection)
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        openingHover.update(index, isInside: isInside)
-        if isFullyExpanded, isInside { hoverByIndex(index) }
+        if isFullyExpanded {
+            if isInside {
+                openingHover.clear()
+                hoverByIndex(index)
+            } else {
+                openingHover.update(index, isInside: false)
+            }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
     }
 
     func pointerMoved() {
