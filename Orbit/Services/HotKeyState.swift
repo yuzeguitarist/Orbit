@@ -30,6 +30,15 @@ struct HotKeyState {
             case .custom: return "customShortcut"
             }
         }
+
+        /// The modifier keys that are down when this source opens a ring.
+        var modifiers: NSEvent.ModifierFlags {
+            switch self {
+            case .modifier(let modifier): return NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
+            case .cmdTab, .cmdShiftTab: return .command
+            case .custom(let shortcut): return shortcut.modifiers
+            }
+        }
     }
 
     enum Action: Equatable {
@@ -43,7 +52,12 @@ struct HotKeyState {
     private static let tapInterval: ClosedRange<TimeInterval> = 0...0.35
 
     var isVisible: Bool { activeSource != nil }
-    private var activeSource: Source?
+    private var activeSource: Source? {
+        didSet {
+            if let activeSource { ownedModifiers.formUnion(activeSource.modifiers) }
+        }
+    }
+    private var ownedModifiers: NSEvent.ModifierFlags = []
     private var configuration: Configuration?
     private var modifierHeld = false
     private var interrupted = false
@@ -96,12 +110,7 @@ struct HotKeyState {
         updateConfiguration(config, into: &actions)
         if ownsShift, flags.contains(.shift) { shiftTapPending = false }
         if let source = activeSource {
-            let required: NSEvent.ModifierFlags
-            switch source {
-            case .modifier(let modifier): required = NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
-            case .cmdTab, .cmdShiftTab: required = .command
-            case .custom(let shortcut): required = shortcut.modifiers
-            }
+            let required = source.modifiers
             if !required.isEmpty, !flags.contains(required) {
                 activeSource = nil
                 shiftTapPending = false
@@ -137,6 +146,12 @@ struct HotKeyState {
             interrupted = false
         }
         return actions
+    }
+
+    /// The modifier keys that opened a ring belong to Orbit until they are up, even if the ring closes sooner.
+    mutating func ownsModifierChange(to flags: NSEvent.ModifierFlags) -> Bool {
+        defer { ownedModifiers.formIntersection(flags) }
+        return !ownedModifiers.isEmpty
     }
 
     mutating func shiftChanged(pressed: Bool, bothPressed: Bool = false,

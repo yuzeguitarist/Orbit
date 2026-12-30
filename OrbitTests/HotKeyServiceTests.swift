@@ -234,6 +234,49 @@ struct HotKeyServiceTests {
         #expect(!state.flagsChanged([], at: 3, config: config).contains(.dismiss(activate: true)))
     }
 
+    @Test func modifiersThatOpenARingBelongToOrbitUntilReleased() {
+        for modifier in [TriggerModifier.option, .command, .control] {
+            for escapes in [false, true] {
+                var state = HotKeyState()
+                let config = configuration(modifier: modifier)
+                let held = NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
+                _ = state.flagsChanged(held, at: 0, config: config)
+                let ownsPress = state.ownsModifierChange(to: held)
+                #expect(!ownsPress)
+                _ = state.holdElapsed(config: config)
+                if escapes { _ = state.keyDown(53, flags: held, isRepeat: false, config: config) }
+                _ = state.flagsChanged([], at: 0.3, config: config)
+                let ownsRelease = state.ownsModifierChange(to: [])
+                #expect(ownsRelease)
+                _ = state.flagsChanged(held, at: 0.4, config: config)
+                let ownsNextPress = state.ownsModifierChange(to: held)
+                #expect(!ownsNextPress)
+            }
+        }
+    }
+
+    @Test func modifiersOfAKeyShortcutBelongToOrbitUntilTheLastIsReleased() {
+        var state = HotKeyState()
+        let shortcut = TriggerShortcut(keyCode: 40, modifiers: [.command, .option], keyLabel: "K")
+        _ = state.keyDown(40, flags: shortcut.modifiers, isRepeat: false, config: configuration(customShortcut: shortcut))
+        let owned = [NSEvent.ModifierFlags.option, [], .option].map { state.ownsModifierChange(to: $0) }
+        #expect(owned == [true, true, false])
+    }
+
+    @Test func modifiersThatOpenNoRingStayWithOtherApps() {
+        var state = HotKeyState()
+        let functionKey = TriggerShortcut(keyCode: 96, modifiers: [], keyLabel: "F5")
+        let config = configuration(customShortcut: functionKey)
+        _ = state.flagsChanged(.option, at: 0, config: config)
+        _ = state.flagsChanged([], at: 0.05, config: config)
+        let ownsTap = state.ownsModifierChange(to: [])
+        #expect(!ownsTap)
+        _ = state.keyDown(96, flags: [], isRepeat: false, config: config)
+        #expect(state.isVisible)
+        let ownsPress = state.ownsModifierChange(to: .command)
+        #expect(!ownsPress)
+    }
+
     @Test func doubleTapRequiresSecondPressWithinInterval() {
         var state = HotKeyState()
         let config = configuration(mode: .doubleTapAndHold)
