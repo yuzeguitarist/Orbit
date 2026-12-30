@@ -573,7 +573,7 @@ private final class OrbitConfigStore {
         let dirtyFlag = dirty
         observer = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
-            object: defaults,
+            object: nil,
             queue: nil
         ) { _ in
             dirtyFlag.withLock { $0 = true }

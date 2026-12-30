@@ -46,28 +46,29 @@ nonisolated struct ArcTrapezoidShape: Shape {
 
     private final class CachedPathBox: NSObject {
         let path: Path
-        init(_ path: Path) { self.path = path }
+        let isFallback: Bool
+        init(_ path: Path, isFallback: Bool) {
+            self.path = path
+            self.isFallback = isFallback
+        }
     }
 
     private nonisolated(unsafe) static let pathCache = NSCache<PathKey, CachedPathBox>()
 
     func path(in rect: CGRect) -> Path {
         let key = PathKey(width: rect.width, height: rect.height, slantAngle: slantAngle, cornerRadius: cornerRadius)
-        let basePath: Path
         if let hit = Self.pathCache.object(forKey: key) {
-            basePath = hit.path
-        } else {
-            let built = Self.buildPath(width: rect.width, height: rect.height, slantAngle: slantAngle, cornerRadius: cornerRadius)
-            Self.pathCache.setObject(CachedPathBox(built), forKey: key)
-            basePath = built
+            return hit.isFallback ? Path(roundedRect: rect, cornerRadius: cornerRadius) : hit.path
         }
-        if rect.origin == .zero {
-            return basePath
+        if let built = Self.buildTrapezoidPath(width: rect.width, height: rect.height, slantAngle: slantAngle, cornerRadius: cornerRadius) {
+            Self.pathCache.setObject(CachedPathBox(built, isFallback: false), forKey: key)
+            return built
         }
-        return basePath.offsetBy(dx: rect.minX, dy: rect.minY)
+        Self.pathCache.setObject(CachedPathBox(Path(), isFallback: true), forKey: key)
+        return Path(roundedRect: rect, cornerRadius: cornerRadius)
     }
 
-    private static func buildPath(width: CGFloat, height: CGFloat, slantAngle: Double, cornerRadius: CGFloat) -> Path {
+    private static func buildTrapezoidPath(width: CGFloat, height: CGFloat, slantAngle: Double, cornerRadius: CGFloat) -> Path? {
         let theta = slantAngle * .pi / 180
         let radiusToTopLine = (width / 2) / tan(theta)
         let center = CGPoint(x: width / 2, y: radiusToTopLine)
@@ -75,7 +76,7 @@ nonisolated struct ArcTrapezoidShape: Shape {
         let innerRadius = radiusToTopLine - height
 
         if innerRadius < cornerRadius {
-            return Path(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerRadius: cornerRadius)
+            return nil
         }
 
         let startAngleDeg = 270 - slantAngle
