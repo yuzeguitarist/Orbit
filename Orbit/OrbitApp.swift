@@ -94,7 +94,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static let normalStatusImage = makeStatusImage(showsUpdate: false)
+    private static let updateStatusImage = makeStatusImage(showsUpdate: true)
+
     private static func statusImage(showsUpdate: Bool) -> NSImage {
+        showsUpdate ? updateStatusImage : normalStatusImage
+    }
+
+    private static func makeStatusImage(showsUpdate: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
             NSColor.black.setStroke()

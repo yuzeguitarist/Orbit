@@ -9,7 +9,15 @@ import AppKit
 import Foundation
 
 struct AppUsageHistory {
+    private nonisolated struct OrderKey {
+        let index: Int
+        let sequence: Int
+        let score: Double
+    }
+
     private(set) var recentApps: [AppInfo] = []
+    private var activationOrder: [AppInfo: Int] = [:]
+    private var nextSequence = 0
 
     var pendingJump: (from: String, to: AppInfo)?
 
@@ -17,24 +25,68 @@ struct AppUsageHistory {
     mutating func recordActivation(_ app: AppInfo) -> String? {
         let origin = pendingJump?.to == app ? pendingJump?.from : nil
         pendingJump = nil
-        recentApps.removeAll { $0 == app }
-        recentApps.insert(app, at: 0)
+        nextSequence += 1
+        if activationOrder.updateValue(nextSequence, forKey: app) != nil {
+            if recentApps.first != app {
+                if let existingIndex = recentApps.firstIndex(of: app) {
+                    recentApps.remove(at: existingIndex)
+                }
+                recentApps.insert(app, at: 0)
+            }
+        } else {
+            recentApps.insert(app, at: 0)
+        }
         return origin
     }
 
     mutating func retainRunningApps(_ apps: Set<AppInfo>) {
-        recentApps.removeAll { !apps.contains($0) }
+        guard !recentApps.isEmpty else { return }
+        var writeIndex = 0
+        for readIndex in recentApps.indices {
+            let app = recentApps[readIndex]
+            if apps.contains(app) {
+                if writeIndex != readIndex {
+                    recentApps[writeIndex] = app
+                }
+                writeIndex += 1
+            } else {
+                activationOrder.removeValue(forKey: app)
+            }
+        }
+        if writeIndex < recentApps.count {
+            recentApps.removeLast(recentApps.count - writeIndex)
+        }
+    }
+
+    private nonisolated static func sortKeys(_ keys: inout [OrderKey]) {
+        // A stable sort retains workspace order for equal scores, including unseen apps.
+        keys.sort { lhs, rhs in
+            if lhs.sequence != rhs.sequence { return lhs.sequence > rhs.sequence }
+            return lhs.score > rhs.score
+        }
     }
 
     func orderedApps(_ apps: [AppInfo], predictionScores: [String: Double]) -> [AppInfo] {
-        let recent = Dictionary(uniqueKeysWithValues: recentApps.enumerated().map { ($0.element, $0.offset) })
-        // A stable sort retains workspace order for equal scores, including unseen apps.
-        return apps.sorted { lhs, rhs in
-            let left = recent[lhs] ?? Int.max
-            let right = recent[rhs] ?? Int.max
-            if left != right { return left < right }
-            return predictionScores[lhs.id, default: 0] > predictionScores[rhs.id, default: 0]
+        guard apps.count > 1, !activationOrder.isEmpty || !predictionScores.isEmpty else {
+            return apps
         }
+        let hasRecent = !activationOrder.isEmpty
+        let hasPredictions = !predictionScores.isEmpty
+        var keys: [OrderKey] = []
+        keys.reserveCapacity(apps.count)
+        for index in apps.indices {
+            let app = apps[index]
+            let sequence = hasRecent ? (activationOrder[app] ?? 0) : 0
+            let score = (sequence == 0 && hasPredictions) ? predictionScores[app.id, default: 0] : 0
+            keys.append(OrderKey(index: index, sequence: sequence, score: score))
+        }
+        Self.sortKeys(&keys)
+        var result: [AppInfo] = []
+        result.reserveCapacity(apps.count)
+        for key in keys {
+            result.append(apps[key.index])
+        }
+        return result
     }
 }
 
@@ -55,47 +107,92 @@ enum AppListPolicy {
         history: AppUsageHistory,
         predictionScores: [String: Double] = [:]
     ) -> [AppInfo] {
-        let filtered = candidates.compactMap { candidate -> AppInfo? in
+        let hasExcluded = !excludedAppIDs.isEmpty
+        let hasPinned = !pinnedAppIDs.isEmpty
+        var filtered: [AppInfo] = []
+        filtered.reserveCapacity(candidates.count)
+        for candidate in candidates {
             let app = candidate.app
             guard app.processIdentifier > 0, app.processIdentifier != ownProcessIdentifier,
                   app.id != ownAppID,
                   app.processIdentifier != excludingProcessIdentifier,
-                  !excludedAppIDs.contains(app.id) else { return nil }
-            let isPinned = pinnedAppIDs.contains(app.id)
+                  !(hasExcluded && excludedAppIDs.contains(app.id)) else { continue }
+            let isPinned = hasPinned && pinnedAppIDs.contains(app.id)
             guard candidate.activationPolicy == .regular
-                || (isPinned && candidate.activationPolicy == .accessory) else { return nil }
+                || (isPinned && candidate.activationPolicy == .accessory) else { continue }
             if let windowProcessIdentifiers, !isPinned,
                !windowProcessIdentifiers.contains(app.processIdentifier) {
-                return nil
+                continue
             }
-            return app
+            filtered.append(app)
         }
         let ordered = history.orderedApps(filtered, predictionScores: predictionScores)
         let limit = OrbitConfig.maxVisibleCards
-        guard ordered.count > limit, !pinnedAppIDs.isEmpty else { return ordered }
+        guard ordered.count > limit, hasPinned else { return ordered }
 
         // 保留最近应用作为快捷切换目标，固定项占用其余可见位置。
-        var admittedIndices: Set<Int> = [0]
-        for index in ordered.indices.dropFirst() where admittedIndices.count < limit {
+        let maxPinnedSlots = limit - 1
+        var pinnedInTail = 0
+        var needsPromotion = false
+        for index in 1..<ordered.count {
             if pinnedAppIDs.contains(ordered[index].id) {
-                admittedIndices.insert(index)
+                if index >= limit { needsPromotion = true }
+                pinnedInTail += 1
+                if pinnedInTail == maxPinnedSlots { break }
             }
         }
-        for index in ordered.indices where admittedIndices.count < limit {
-            admittedIndices.insert(index)
+        guard needsPromotion else { return ordered }
+
+        var pinnedBudget = pinnedInTail
+        var nonPinnedBudget = maxPinnedSlots - pinnedInTail
+        var visible: [AppInfo] = []
+        visible.reserveCapacity(ordered.count)
+        var remaining: [AppInfo] = []
+        remaining.reserveCapacity(ordered.count - limit)
+        visible.append(ordered[0])
+        for index in 1..<ordered.count {
+            let app = ordered[index]
+            if pinnedAppIDs.contains(app.id) {
+                if pinnedBudget > 0 {
+                    pinnedBudget -= 1
+                    visible.append(app)
+                } else {
+                    remaining.append(app)
+                }
+            } else if nonPinnedBudget > 0 {
+                nonPinnedBudget -= 1
+                visible.append(app)
+            } else {
+                remaining.append(app)
+            }
         }
-        let visible = ordered.enumerated().filter { admittedIndices.contains($0.offset) }.map(\.element)
-        let remaining = ordered.enumerated().filter { !admittedIndices.contains($0.offset) }.map(\.element)
-        return visible + remaining
+        visible.append(contentsOf: remaining)
+        return visible
     }
 }
 
 /// 获取和管理正在运行的应用列表
 final class AppListService {
     static let shared = AppListService()
+    private static let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
+    private static let ownBundleIdentifier = Bundle.main.bundleIdentifier
+    private static let preparedIconDimension = min(max(CardSize.extraLarge.iconSize * 2, 96), 128)
+    private static let preparedIconSize = NSSize(width: preparedIconDimension, height: preparedIconDimension)
+    private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
+
+    private struct CachedAppInfo {
+        let application: NSRunningApplication
+        let pid: pid_t
+        let localizedName: String?
+        let bundleIdentifier: String?
+        let bundleURL: URL?
+        let info: AppInfo
+    }
+
     private let iconCache = NSCache<NSString, NSImage>()
     private let fallbackIcon = NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
     private var usageHistory = AppUsageHistory()
+    private var appInfoCache: [ObjectIdentifier: CachedAppInfo] = [:]
     private var activationObserver: Any?
     private var predictionContext: String?
     private var predictionScores: [String: Double] = [:]
@@ -139,14 +236,41 @@ final class AppListService {
         return true
     }
 
+    private func cachedAppInfo(for app: NSRunningApplication) -> AppInfo {
+        let key = ObjectIdentifier(app)
+        let pid = app.processIdentifier
+        let localizedName = app.localizedName
+        let bundleIdentifier = app.bundleIdentifier
+        let bundleURL = app.bundleURL
+        if let entry = appInfoCache[key],
+           entry.application === app,
+           entry.pid == pid,
+           entry.localizedName == localizedName,
+           entry.bundleIdentifier == bundleIdentifier,
+           entry.bundleURL == bundleURL {
+            return entry.info
+        }
+        let info = AppInfo(app)
+        appInfoCache[key] = CachedAppInfo(
+            application: app,
+            pid: pid,
+            localizedName: localizedName,
+            bundleIdentifier: bundleIdentifier,
+            bundleURL: bundleURL,
+            info: info
+        )
+        return info
+    }
+
     private func recordActivation(of app: NSRunningApplication) {
-        guard app.processIdentifier > 0, !app.isTerminated,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              app.bundleIdentifier != Bundle.main.bundleIdentifier else {
+        let pid = app.processIdentifier
+        guard pid > 0, !app.isTerminated,
+              pid != Self.ownProcessIdentifier,
+              app.bundleIdentifier != Self.ownBundleIdentifier else {
             usageHistory.pendingJump = nil
             return
         }
-        let info = AppInfo(app)
+        let info = cachedAppInfo(for: app)
         // An accepted activation request does not guarantee a focus change.
         if let origin = usageHistory.recordActivation(info) {
             Task { await OrbitJumpModel.shared.recordTransition(from: origin, to: info.id) }
@@ -170,25 +294,45 @@ final class AppListService {
     func getRunningApps(excludingProcessIdentifier: pid_t? = nil) -> [AppInfo] {
         let workspace = NSWorkspace.shared
         let runningApps = workspace.runningApplications
-        let activePid = excludingProcessIdentifier ?? workspace.frontmostApplication?.processIdentifier
-        let activeApp = runningApps.first { $0.processIdentifier == activePid }
+        let activePid: pid_t?
+        let activeApp: NSRunningApplication?
+        if let excludingProcessIdentifier {
+            activePid = excludingProcessIdentifier
+            activeApp = runningApps.first { $0.processIdentifier == excludingProcessIdentifier }
+        } else {
+            let frontmost = workspace.frontmostApplication
+            activeApp = frontmost
+            activePid = frontmost?.processIdentifier
+        }
         if let activeApp {
             recordActivation(of: activeApp)
         }
         let pinned = OrbitConfig.pinnedAppIDs
-        let candidates = runningApps.compactMap { app -> AppListCandidate? in
+        let hasPinned = !pinned.isEmpty
+        var candidates: [AppListCandidate] = []
+        candidates.reserveCapacity(runningApps.count)
+        var runningSet = Set<AppInfo>(minimumCapacity: runningApps.count)
+        var liveCache: [ObjectIdentifier: CachedAppInfo] = Dictionary(minimumCapacity: runningApps.count)
+        for app in runningApps {
             let policy = app.activationPolicy
             guard !app.isTerminated,
-                  policy == .regular || (policy == .accessory && !pinned.isEmpty && pinned.contains(Self.appIdentifier(for: app)))
-            else { return nil }
-            return AppListCandidate(app: AppInfo(app), activationPolicy: policy)
+                  policy == .regular || (policy == .accessory && hasPinned && pinned.contains(Self.appIdentifier(for: app)))
+            else { continue }
+            let info = cachedAppInfo(for: app)
+            let key = ObjectIdentifier(app)
+            if let entry = appInfoCache[key] {
+                liveCache[key] = entry
+            }
+            candidates.append(AppListCandidate(app: info, activationPolicy: policy))
+            runningSet.insert(info)
         }
-        usageHistory.retainRunningApps(Set(candidates.map(\.app)))
+        appInfoCache = liveCache
+        usageHistory.retainRunningApps(runningSet)
         return AppListPolicy.apps(
             from: candidates,
             excludingProcessIdentifier: activePid,
-            ownAppID: Bundle.main.bundleIdentifier,
-            ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
+            ownAppID: Self.ownBundleIdentifier,
+            ownProcessIdentifier: Self.ownProcessIdentifier,
             excludedAppIDs: OrbitConfig.excludedAppIDs,
             pinnedAppIDs: pinned,
             windowProcessIdentifiers: OrbitConfig.onlyAppsWithWindows ? WindowVisibilityChecker.windowOwnerProcessIdentifiers() : nil,
@@ -214,9 +358,7 @@ final class AppListService {
     }
 
     private func makePreparedIcon(from image: NSImage) -> NSImage {
-        let targetDimension = min(max(CardSize.extraLarge.iconSize * 2, 96), 128)
-        let targetSize = NSSize(width: targetDimension, height: targetDimension)
-        return resizedImage(image, to: targetSize)
+        resizedImage(image, to: Self.preparedIconSize)
     }
 
     private func resizedImage(_ image: NSImage, to size: NSSize) -> NSImage {
@@ -225,19 +367,40 @@ final class AppListService {
             return image
         }
 
-        let resized = NSImage(size: size)
-        resized.lockFocus()
-        defer { resized.unlockFocus() }
-
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(
-            in: NSRect(origin: .zero, size: size),
-            from: NSRect(origin: .zero, size: image.size),
-            operation: .copy,
-            fraction: 1
-        )
-        resized.isTemplate = image.isTemplate
-        return resized
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let pixelWidth = max(Int((size.width * scale).rounded(.up)), 1)
+        let pixelHeight = max(Int((size.height * scale).rounded(.up)), 1)
+        var proposedRect = NSRect(origin: .zero, size: size)
+        guard let sourceCG = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
+            let empty = NSImage(size: size)
+            empty.isTemplate = image.isTemplate
+            return empty
+        }
+        if sourceCG.width <= pixelWidth && sourceCG.height <= pixelHeight {
+            let prepared = NSImage(cgImage: sourceCG, size: size)
+            prepared.isTemplate = image.isTemplate
+            return prepared
+        }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let context = CGContext(
+            data: nil,
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: Self.rgbColorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return image
+        }
+        context.interpolationQuality = .high
+        context.draw(sourceCG, in: CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
+        guard let scaledCG = context.makeImage() else {
+            return image
+        }
+        let prepared = NSImage(cgImage: scaledCG, size: size)
+        prepared.isTemplate = image.isTemplate
+        return prepared
     }
 
     private func cacheCost(for image: NSImage) -> Int {

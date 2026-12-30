@@ -40,19 +40,31 @@ actor OrbitJumpModel {
         await loadIfNeeded()
 
         let now = self.now()
-        var toMap = transitions[from] ?? [:]
-        let existing = toMap[to] ?? TransitionStats(count: 0, lastUpdated: now)
-        let decayedCount = decayed(existing, now: now)
-        toMap[to] = TransitionStats(count: decayedCount + 1, lastUpdated: now)
-        transitions[from] = toMap
+        Self.record(in: &transitions[from, default: [:]], to: to, now: now, halfLife: countHalfLife)
 
         if storageURL != nil { scheduleSave() }
     }
 
+    private static func record(
+        in toMap: inout [String: TransitionStats],
+        to: String,
+        now: TimeInterval,
+        halfLife: TimeInterval
+    ) {
+        if let existing = toMap[to] {
+            let decayedCount = decayed(existing, now: now, halfLife: halfLife)
+            toMap[to] = TransitionStats(count: decayedCount + 1, lastUpdated: now)
+        } else {
+            toMap[to] = TransitionStats(count: 1, lastUpdated: now)
+        }
+    }
+
     func predictionScores(contextAppId: String) async -> [String: Double] {
         await loadIfNeeded()
+        guard let targetMap = transitions[contextAppId] else { return [:] }
         let now = self.now()
-        return transitions[contextAppId]?.mapValues { decayed($0, now: now) } ?? [:]
+        let halfLife = countHalfLife
+        return targetMap.mapValues { Self.decayed($0, now: now, halfLife: halfLife) }
     }
 
     private func loadIfNeeded() async {
@@ -64,7 +76,7 @@ actor OrbitJumpModel {
             let state = try JSONDecoder().decode(PersistedState.self, from: data)
             transitions = state.transitions
             if data.count > maxStorageBytes {
-                await pruneToFit()
+                _ = pruneToFit(initialEncodedSize: data.count)
                 scheduleSave()
             }
         } catch {
@@ -87,14 +99,18 @@ actor OrbitJumpModel {
 
     private func saveNow() async {
         guard let storageURL else { return }
+        let encoder = JSONEncoder()
         let state = PersistedState(version: 1, transitions: transitions)
-        guard var data = try? JSONEncoder().encode(state) else { return }
+        guard var data = try? encoder.encode(state) else { return }
 
         if data.count > maxStorageBytes {
-            await pruneToFit()
-            let prunedState = PersistedState(version: 1, transitions: transitions)
-            guard let prunedData = try? JSONEncoder().encode(prunedState) else { return }
-            data = prunedData
+            if let prunedData = pruneToFit(initialEncodedSize: data.count, encoder: encoder) {
+                data = prunedData
+            } else {
+                let prunedState = PersistedState(version: 1, transitions: transitions)
+                guard let prunedData = try? encoder.encode(prunedState) else { return }
+                data = prunedData
+            }
         }
 
         do {
@@ -106,54 +122,59 @@ actor OrbitJumpModel {
         }
     }
 
-    private func pruneToFit() async {
-        var attempts = 0
-        while attempts < 6 {
-            let state = PersistedState(version: 1, transitions: transitions)
-            guard let data = try? JSONEncoder().encode(state) else { return }
-            if data.count <= maxStorageBytes {
-                return
-            }
-            if !removeOldestTransitions(fraction: 0.1) {
-                return
-            }
-            attempts += 1
-        }
-    }
+    private func pruneToFit(initialEncodedSize: Int, encoder: JSONEncoder = JSONEncoder()) -> Data? {
+        guard initialEncodedSize > maxStorageBytes else { return nil }
 
-    private func removeOldestTransitions(fraction: Double) -> Bool {
+        var totalEdges = 0
+        for (_, map) in transitions { totalEdges += map.count }
+        guard totalEdges > 0 else { return nil }
+
         var edges: [(from: String, to: String, lastUpdated: TimeInterval)] = []
-
+        edges.reserveCapacity(totalEdges)
         for (from, map) in transitions {
             for (to, stats) in map {
                 edges.append((from, to, stats.lastUpdated))
             }
         }
-
-        guard !edges.isEmpty else { return false }
         edges.sort { $0.lastUpdated < $1.lastUpdated }
 
-        let removeCount = max(Int(Double(edges.count) * fraction), 50)
-        let actualCount = min(removeCount, edges.count)
-        if actualCount == 0 { return false }
+        var cursor = 0
+        var latestData: Data?
+        var attempts = 0
+        while attempts < 6 {
+            let remaining = edges.count - cursor
+            guard remaining > 0 else { break }
+            let removeCount = max(Int(Double(remaining) * 0.1), 50)
+            let actualCount = min(removeCount, remaining)
+            guard actualCount > 0 else { break }
 
-        for index in 0..<actualCount {
-            let edge = edges[index]
-            transitions[edge.from]?[edge.to] = nil
-            if transitions[edge.from]?.isEmpty == true {
-                transitions[edge.from] = nil
+            let end = cursor + actualCount
+            for index in cursor..<end {
+                let edge = edges[index]
+                transitions[edge.from]?[edge.to] = nil
+                if transitions[edge.from]?.isEmpty == true {
+                    transitions[edge.from] = nil
+                }
+            }
+            cursor = end
+            attempts += 1
+
+            let state = PersistedState(version: 1, transitions: transitions)
+            guard let data = try? encoder.encode(state) else { return nil }
+            latestData = data
+            if data.count <= maxStorageBytes {
+                return data
             }
         }
-
-        return true
+        return latestData
     }
 
-    private func decayed(_ stats: TransitionStats, now: TimeInterval) -> Double {
+    private static func decayed(_ stats: TransitionStats, now: TimeInterval, halfLife: TimeInterval) -> Double {
         let elapsed = max(0, now - stats.lastUpdated)
         if elapsed == 0 {
             return stats.count
         }
-        let decayFactor = pow(0.5, elapsed / countHalfLife)
+        let decayFactor = pow(0.5, elapsed / halfLife)
         return stats.count * decayFactor
     }
 
