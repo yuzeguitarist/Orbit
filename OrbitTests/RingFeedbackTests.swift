@@ -123,16 +123,53 @@ struct RingFeedbackTests {
         #expect(model.pointedApp == nil)
     }
 
-    @Test func aFileCannotLandOnTheCardPointedAtBeforeAnotherDrag() {
-        let model = ring(3)
-        let move = open(model)
-        model.isFullyExpanded = true
-        move(place(1, of: 3))
-        model.updateCardDragState(pid: 101, state: .dragging(offset: CGSize(width: 0, height: 20)))
-        model.updateCardDragState(pid: 101, state: .idle)
-        move(place(2, of: 3))
-        #expect(model.pointedApp == nil)
-        #expect(!model.canCommitOnRelease)
+    @Test func aDroppedFileOpensOnlyInTheHighlightedAppUnderIt() throws {
+        let folder = URL.temporaryDirectory.appending(path: "OrbitTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bundles = (0..<3).map { folder.appending(path: "\($0).app", directoryHint: .isDirectory) }
+        for bundle in bundles {
+            let contents = bundle.appending(path: "Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundlePackageType": "APPL"], format: .xml, options: 0)
+                .write(to: contents.appending(path: "Info.plist"))
+        }
+        let openFiles = AppInfo.openFiles
+        defer { AppInfo.openFiles = openFiles }
+        var opened: [URL] = []
+        AppInfo.openFiles = { opened.append($1) }
+
+        let files = [URL(filePath: "/nonexistent/orbit-test-file")]
+        func drop(allowed: NSDragOperation = .copy, after prepare: (OrbitViewModel, (CGPoint) -> Void) -> Void) -> Bool {
+            let model = OrbitViewModel(apps: bundles.enumerated().map {
+                AppInfo(TestApplication(id: "orbit.tests.\($0)", name: "Editor", bundleURL: $1, pid: .max - pid_t($0)))
+            })
+            let move = open(model)
+            model.isFullyExpanded = true
+            prepare(model, move)
+            model.handleFileDragEntered(urls: files)
+            let accepted = model.handleFileDragPerformed(urls: files, isOverCenter: false, allowed: allowed)
+            #expect(model.fileDragState == .idle)
+            // The drop used up the gesture, so releasing the trigger does not switch apps too.
+            if accepted { #expect(!model.canCommitOnRelease) }
+            return accepted
+        }
+
+        #expect(drop { _, move in move(place(1, of: 3)) })
+        #expect(opened == [bundles[1]])
+        // Nothing under the file.
+        #expect(!drop { _, _ in })
+        // The keyboard highlighted another card.
+        #expect(!drop { model, move in move(place(1, of: 3)); model.selectByIndex(2) })
+        // The pointer has selected nothing since a card was dragged.
+        #expect(!drop { model, move in
+            move(place(1, of: 3))
+            model.updateCardDragState(pid: .max - 1, state: .dragging(offset: CGSize(width: 0, height: 20)))
+            model.updateCardDragState(pid: .max - 1, state: .idle)
+            move(place(2, of: 3))
+        })
+        // The source offers no operation that leaves the file in place.
+        #expect(!drop(allowed: .move) { _, move in move(place(1, of: 3)) })
+        #expect(opened == [bundles[1]])
     }
 
     @Test func draggingTapsAtTheRimAndOnTheAcceptedDrop() {

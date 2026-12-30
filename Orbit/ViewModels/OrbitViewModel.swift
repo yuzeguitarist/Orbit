@@ -130,10 +130,10 @@ final class OrbitViewModel {
         return apps[selectedIndex]
     }
 
-    /// The app a file would be dropped on.
+    /// The app a file would be dropped on: the selected one, while the pointer is what selects it.
     var pointedApp: AppInfo? {
-        guard !requiresExplicitSelection, let slot = pointer.slot, slot < visibleApps.count else { return nil }
-        return visibleApps[visibleApps.startIndex + slot]
+        guard !requiresExplicitSelection, pointer.slot == selectedIndex - visibleApps.startIndex else { return nil }
+        return selectedApp
     }
 
     /// 应用数量
@@ -630,7 +630,8 @@ final class OrbitViewModel {
             default: false
             }
         } else {
-            pointedApp?.open(urls) ?? false
+            // Opening leaves the files where they are.
+            !allowed.isDisjoint(with: [.copy, .link, .generic]) && pointedApp?.open(urls) == true
         }
         // Releasing the trigger after a drop must not switch apps as well.
         if accepted { requiresExplicitSelection = true }
