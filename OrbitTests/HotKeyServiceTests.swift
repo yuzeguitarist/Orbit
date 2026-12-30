@@ -263,6 +263,13 @@ struct HotKeyServiceTests {
         #expect(owned == [true, true, false])
     }
 
+    @Test func otherModifiersPressedDuringARingStayWithOtherApps() {
+        var state = HotKeyState()
+        _ = state.keyDown(48, flags: .command, isRepeat: false, config: configuration())
+        let owned = [[.command, .option], .command, []].map { state.ownsModifierChange(to: $0) }
+        #expect(owned == [false, false, true])
+    }
+
     @Test func modifiersThatOpenNoRingStayWithOtherApps() {
         var state = HotKeyState()
         let functionKey = TriggerShortcut(keyCode: 96, modifiers: [], keyLabel: "F5")

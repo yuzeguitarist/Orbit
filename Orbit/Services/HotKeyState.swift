@@ -150,8 +150,9 @@ struct HotKeyState {
 
     /// The modifier keys that opened a ring belong to Orbit until they are up, even if the ring closes sooner.
     mutating func ownsModifierChange(to flags: NSEvent.ModifierFlags) -> Bool {
-        defer { ownedModifiers.formIntersection(flags) }
-        return !ownedModifiers.isEmpty
+        let released = ownedModifiers.subtracting(flags)
+        ownedModifiers.subtract(released)
+        return !released.isEmpty
     }
 
     mutating func shiftChanged(pressed: Bool, bothPressed: Bool = false,
