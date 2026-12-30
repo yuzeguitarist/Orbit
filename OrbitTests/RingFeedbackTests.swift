@@ -27,19 +27,112 @@ struct RingFeedbackTests {
         })
     }
 
-    @Test func hoveringTapsOncePerCard() {
+    /// A place on the screen in the direction of a card, for a ring around the origin.
+    private func place(_ slot: Int, of count: Int, distance: CGFloat = 1) -> CGPoint {
+        let metrics = RingMetrics(totalCount: count)
+        let angle = metrics.anglePerCard * Double(slot) * .pi / 180
+        return CGPoint(x: metrics.radius * distance * sin(angle), y: metrics.radius * distance * cos(angle))
+    }
+
+    /// Opens a ring with the pointer at the given place. The returned function moves the pointer.
+    private func open(_ model: OrbitViewModel, pointer start: CGPoint = .zero) -> (CGPoint) -> Void {
+        var pointer = start
+        model.pointer.location = { pointer }
+        model.resetPresentationState()
+        return { pointer = $0; model.pointerMoved(around: .zero) }
+    }
+
+    @Test func pointingTapsOncePerCard() {
         let model = ring(3)
-        model.isFullyExpanded = true
+        let move = open(model)
         let events = recording {
-            model.hover(1, isInside: true)
-            model.hover(1, isInside: true)
-            model.hover(1, isInside: false)
-            model.hover(2, isInside: true)
+            move(place(1, of: 3))
+            move(place(1, of: 3, distance: 1.1))
+            move(place(2, of: 3))
         }
         #expect(events == [.selection, .selection])
         #expect(model.selectedIndex == 2)
-        #expect(recording(enabled: false) { model.hover(0, isInside: true) }.isEmpty)
+        #expect(recording(enabled: false) { move(place(0, of: 3)) }.isEmpty)
         #expect(model.selectedIndex == 0)
+    }
+
+    @Test func aDirectionChoosesItsCardAtAnyDistance() {
+        for count in 1...OrbitConfig.maxVisibleCards {
+            let model = ring(count)
+            let move = open(model)
+            for distance in [1, 1.5, 4, 20] as [CGFloat] {
+                for slot in 0..<count {
+                    move(place(slot, of: count, distance: distance))
+                    #expect(model.selectedIndex == slot)
+                    #expect(model.canCommitOnRelease)
+                }
+            }
+        }
+    }
+
+    @Test func theCenterAndTheOpenPartOfTheRingChooseNothing() {
+        for count in 1...OrbitConfig.maxVisibleCards {
+            let metrics = RingMetrics(totalCount: count)
+            let lastAngle = metrics.anglePerCard * Double(count - 1)
+            let open = (lastAngle + (360 - lastAngle) / 2) * .pi / 180
+            for nowhere in [CGPoint(x: 1, y: 2), CGPoint(x: 300 * sin(open), y: 300 * cos(open))] {
+                let model = ring(count)
+                let move = self.open(model)
+                move(place(0, of: count, distance: 2))
+                #expect(model.selectedIndex == 0)
+                move(nowhere)
+                #expect(model.selectedApp == nil)
+                #expect(!model.canCommitOnRelease)
+            }
+        }
+    }
+
+    @Test func returningToTheCenterKeepsThePage() {
+        let size = OrbitConfig.maxVisibleCards
+        let model = ring(size + 3)
+        let move = open(model)
+        model.changePage(by: 1)
+        move(place(2, of: 3, distance: 2))
+        #expect(model.selectedIndex == size + 2)
+        move(.zero)
+        #expect(model.selectedApp == nil)
+        #expect(model.pageIndex == 1)
+        model.selectNext()
+        #expect(model.selectedIndex == size)
+    }
+
+    @Test func aDraggedFilePointsAtCardsLikeTheBarePointer() {
+        let model = ring(3)
+        let move = open(model)
+        let files = [URL(filePath: "/nonexistent/orbit-test-file")]
+        model.handleFileDragEntered(urls: files)
+        move(place(2, of: 3))
+        #expect(model.selectedIndex == 2)
+        #expect(model.pointedApp?.processIdentifier == 102)
+        #expect(model.canCommitOnRelease)
+        move(.zero)
+        model.handleFileDragUpdated(isOverCenter: true, allowed: [.copy, .move])
+        #expect(model.pointedApp == nil)
+        #expect(!model.canCommitOnRelease)
+        model.handleFileDragExited()
+        move(place(1, of: 3))
+        #expect(model.selectedIndex == 1)
+        // A card chosen with the keyboard is not under the file.
+        move(.zero)
+        model.selectByIndex(0)
+        #expect(model.pointedApp == nil)
+    }
+
+    @Test func aFileCannotLandOnTheCardPointedAtBeforeAnotherDrag() {
+        let model = ring(3)
+        let move = open(model)
+        model.isFullyExpanded = true
+        move(place(1, of: 3))
+        model.updateCardDragState(pid: 101, state: .dragging(offset: CGSize(width: 0, height: 20)))
+        model.updateCardDragState(pid: 101, state: .idle)
+        move(place(2, of: 3))
+        #expect(model.pointedApp == nil)
+        #expect(!model.canCommitOnRelease)
     }
 
     @Test func draggingTapsAtTheRimAndOnTheAcceptedDrop() {
@@ -71,67 +164,36 @@ struct RingFeedbackTests {
         model.handleFileDragExited()
     }
 
-    @Test func aCardReachedWhileOpeningIsSelectedOnlyIfThePointerTravelled() {
-        for (distance, expected) in [(CGFloat(3), -1), (OpeningHover.minimumTravel, 1)] {
+    @Test func aCardThePointerAlreadyFacesIsSelectedOnceThePointerTravels() {
+        for (distance, expected) in [(CGFloat(3), -1), (RingPointer.minimumTravel, 1)] {
             let model = ring(3)
-            var pointer = CGPoint(x: 10, y: 10)
-            model.openingHover.pointer = { pointer }
-            model.resetPresentationState()
-            // Card 0 sweeps past before card 1 settles under the pointer.
-            model.hover(0, isInside: true)
-            model.hover(1, isInside: true)
-            model.hover(0, isInside: false)
+            let start = place(1, of: 3, distance: 3)
+            let move = open(model, pointer: start)
+            move(start)
             #expect(model.selectedIndex == -1)
-            pointer.x += distance
-            model.resolveOpeningHover()
+            move(CGPoint(x: start.x + distance, y: start.y))
             #expect(model.selectedIndex == expected)
-        }
-    }
-
-    @Test func aCardAlreadyUnderThePointerIsSelectedOnceThePointerMoves() {
-        for leavesFirst in [false, true] {
-            let model = ring(3)
-            var pointer = CGPoint.zero
-            model.openingHover.pointer = { pointer }
-            model.resetPresentationState()
-            // At a screen edge the ring opens beside the pointer, so card 1 lands on it and is never entered again.
-            model.hover(1, isInside: true)
-            model.isFullyExpanded = true
-            model.pointerMoved()
-            #expect(model.selectedIndex == -1)
-            #expect(!model.canCommitOnRelease)
-            if leavesFirst { model.hover(1, isInside: false) }
-            pointer.y = OpeningHover.minimumTravel
-            model.pointerMoved()
-            #expect(model.selectedIndex == (leavesFirst ? -1 : 1))
-            #expect(model.canCommitOnRelease == !leavesFirst)
+            #expect(model.canCommitOnRelease == (expected == 1))
         }
     }
 
     @Test func eachOpeningCountsPointerTravelAfresh() {
         let model = ring(3)
-        var pointer = CGPoint.zero
-        model.openingHover.pointer = { pointer }
-        model.resetPresentationState()
+        let move = open(model)
+        move(place(1, of: 3))
         // For example, while the clipboard ring was open.
-        pointer.x = 300
-        model.startExpandAnimation()
-        model.hover(1, isInside: true)
-        model.resolveOpeningHover()
-        #expect(model.selectedIndex == -1)
         model.resetPresentationState()
+        model.selectByIndex(0)
+        move(place(1, of: 3))
+        #expect(model.selectedIndex == 0)
     }
 
     @Test func aKeyboardSelectionOutranksAnEarlierPointerMove() {
         let model = ring(3)
-        var pointer = CGPoint.zero
-        model.openingHover.pointer = { pointer }
-        model.resetPresentationState()
-        pointer.x = 200
-        model.hover(1, isInside: true)
+        let move = open(model)
+        move(place(1, of: 3))
         model.selectByIndex(2)
-        model.hover(1, isInside: true)
-        model.resolveOpeningHover()
+        move(place(1, of: 3, distance: 1.05))
         #expect(model.selectedIndex == 2)
     }
 

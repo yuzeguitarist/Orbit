@@ -143,6 +143,12 @@ struct AppInfo: Hashable {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
+    func open(_ files: [URL]) -> Bool {
+        guard isCurrentInstance, let bundleURL else { return false }
+        NSWorkspace.shared.open(files, withApplicationAt: bundleURL, configuration: NSWorkspace.OpenConfiguration())
+        return true
+    }
+
     /// 仅请求正常退出，让应用保留保存文稿和取消退出的机会。
     @discardableResult
     func terminate() -> Bool {
