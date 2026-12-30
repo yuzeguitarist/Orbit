@@ -97,6 +97,9 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
 
     private static let whitespaceAndNewlines = CharacterSet.whitespacesAndNewlines
     private static let newlines = CharacterSet.newlines
+    private static let xmlPrefix = "<?xml"
+    private static let plistNeedles = ["<plist"]
+    private static let swiftImportNeedles = ["import swiftui", "import appkit", "import foundation"]
 
     private func codeFileExtension(pasteboardType: String, text: String) -> String {
         let type = pasteboardType.lowercased()
@@ -115,12 +118,12 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
             if shebang.contains("bash") || shebang.contains("zsh") || shebang.contains("sh") { return "sh" }
         }
 
-        let isXML = Self.hasCaseInsensitiveASCIIPrefix(trimmed, prefix: "<?xml")
-        if isXML, Self.containsLowercasedNeedle(trimmed, asciiPrefix: "<plist", fullNeedle: "<plist") {
+        if Self.hasLowercasedPrefix(trimmed, prefix: Self.xmlPrefix),
+           Self.containsAnyLowercased(trimmed, needles: Self.plistNeedles) {
             return "plist"
         }
 
-        if Self.containsSwiftImport(trimmed) {
+        if Self.containsAnyLowercased(trimmed, needles: Self.swiftImportNeedles) {
             return "swift"
         }
 
@@ -143,85 +146,32 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
         return text[start..<sliceEnd]
     }
 
-    private static func hasCaseInsensitiveASCIIPrefix(_ text: Substring, prefix: StaticString) -> Bool {
+    private static func hasLowercasedPrefix(_ text: Substring, prefix: String) -> Bool {
         let utf8 = text.utf8
-        let prefixLen = prefix.utf8CodeUnitCount
-        guard utf8.count >= prefixLen else { return false }
+        guard let matchEnd = matchLowercasedASCII(from: utf8.startIndex, in: utf8, needle: prefix.utf8) else {
+            return false
+        }
+        let windowEnd = text.index(matchEnd, offsetBy: 1, limitedBy: text.endIndex) ?? text.endIndex
+        return text[..<windowEnd].lowercased().hasPrefix(prefix)
+    }
+
+    /// Single-pass search for any lowercase ASCII needle with exact `.lowercased().contains` equivalence.
+    private static func containsAnyLowercased(_ text: Substring, needles: [String]) -> Bool {
+        guard !needles.isEmpty else { return false }
+        let utf8 = text.utf8
         var idx = utf8.startIndex
-        for i in 0..<prefixLen {
-            let expected = prefix.withUTF8Buffer { $0[i] }
+        let end = utf8.endIndex
+        while idx < end {
             let byte = asciiLower(utf8[idx])
-            if byte != expected { return false }
-            utf8.formIndex(after: &idx)
-        }
-        // Confirm exact Unicode grapheme boundary equivalence (e.g. combining mark on last char).
-        let windowEnd = text.index(idx, offsetBy: 1, limitedBy: text.endIndex) ?? text.endIndex
-        return text[..<windowEnd].lowercased().hasPrefix(prefix.description)
-    }
-
-    private static func containsLowercasedNeedle(_ text: Substring, asciiPrefix: StaticString, fullNeedle: String) -> Bool {
-        let utf8 = text.utf8
-        let prefixLen = asciiPrefix.utf8CodeUnitCount
-        guard utf8.count >= prefixLen else { return false }
-        let firstByte = asciiPrefix.withUTF8Buffer { $0[0] }
-        var idx = utf8.startIndex
-        let end = utf8.endIndex
-        while idx < end {
-            if asciiLower(utf8[idx]) == firstByte {
-                var probe = idx
-                var matched = true
-                for i in 1..<prefixLen {
-                    utf8.formIndex(after: &probe)
-                    if probe == end || asciiLower(utf8[probe]) != asciiPrefix.withUTF8Buffer({ $0[i] }) {
-                        matched = false
-                        break
-                    }
-                }
-                if matched {
-                    utf8.formIndex(after: &probe)
-                    let windowStart = text.index(idx, offsetBy: -1, limitedBy: text.startIndex) ?? text.startIndex
-                    let windowEnd = text.index(probe, offsetBy: 2, limitedBy: text.endIndex) ?? text.endIndex
-                    if text[windowStart..<windowEnd].lowercased().contains(fullNeedle) {
-                        return true
-                    }
-                }
-            }
-            utf8.formIndex(after: &idx)
-        }
-        return false
-    }
-
-    /// Single-pass search for "import swiftui", "import appkit", or "import foundation" with exact Unicode lowercased() equivalence.
-    private static func containsSwiftImport(_ text: Substring) -> Bool {
-        // Every match begins with ASCII case-insensitive "import " (exhaustively verified over all Unicode scalars).
-        let utf8 = text.utf8
-        let prefix: [UInt8] = [0x69, 0x6D, 0x70, 0x6F, 0x72, 0x74, 0x20] // "import "
-        guard utf8.count >= 13 else { return false } // min length: "import appkit" (13)
-        var idx = utf8.startIndex
-        let end = utf8.endIndex
-        while idx < end {
-            let b0 = utf8[idx]
-            if b0 == 0x69 || b0 == 0x49 { // 'i' or 'I'
-                var probe = idx
-                var matched = true
-                for i in 1..<7 {
-                    utf8.formIndex(after: &probe)
-                    if probe == end || asciiLower(utf8[probe]) != prefix[i] {
-                        matched = false
-                        break
-                    }
-                }
-                if matched {
-                    utf8.formIndex(after: &probe)
-                    if probe < end {
-                        let nextByte = asciiLower(utf8[probe])
-                        if nextByte == 0x73 || nextByte == 0x61 || nextByte == 0x66 { // 's', 'a', 'f'
-                            let windowStart = text.index(idx, offsetBy: -1, limitedBy: text.startIndex) ?? text.startIndex
-                            let windowEnd = text.index(idx, offsetBy: 20, limitedBy: text.endIndex) ?? text.endIndex
-                            let lower = text[windowStart..<windowEnd].lowercased()
-                            if lower.contains("import swiftui") || lower.contains("import appkit") || lower.contains("import foundation") {
-                                return true
-                            }
+            for needle in needles {
+                let needleUTF8 = needle.utf8
+                guard let first = needleUTF8.first else { return true }
+                if byte == first || (first == UInt8(ascii: "k") && byte == 0xE2) {
+                    if let matchEnd = matchLowercasedASCII(from: idx, in: utf8, needle: needleUTF8) {
+                        let windowStart = text.index(idx, offsetBy: -1, limitedBy: text.startIndex) ?? text.startIndex
+                        let windowEnd = text.index(matchEnd, offsetBy: 1, limitedBy: text.endIndex) ?? text.endIndex
+                        if text[windowStart..<windowEnd].lowercased().contains(needle) {
+                            return true
                         }
                     }
                 }
@@ -229,6 +179,35 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
             utf8.formIndex(after: &idx)
         }
         return false
+    }
+
+    /// Matches a lowercase ASCII needle against UTF-8 bytes using Unicode lowercasing (ASCII A-Z and U+212A Kelvin -> 'k').
+    private static func matchLowercasedASCII(
+        from start: Substring.UTF8View.Index,
+        in utf8: Substring.UTF8View,
+        needle: String.UTF8View
+    ) -> Substring.UTF8View.Index? {
+        var cursor = start
+        let end = utf8.endIndex
+        for expected in needle {
+            guard cursor < end else { return nil }
+            let byte = utf8[cursor]
+            if asciiLower(byte) == expected {
+                utf8.formIndex(after: &cursor)
+                continue
+            }
+            // Unicode U+212A (KELVIN SIGN, UTF-8: E2 84 AA) lowercases to ASCII 'k'.
+            if expected == UInt8(ascii: "k") && byte == 0xE2 {
+                let next1 = utf8.index(after: cursor)
+                guard next1 < end, utf8[next1] == 0x84 else { return nil }
+                let next2 = utf8.index(after: next1)
+                guard next2 < end, utf8[next2] == 0xAA else { return nil }
+                cursor = utf8.index(after: next2)
+                continue
+            }
+            return nil
+        }
+        return cursor
     }
 
     private static func asciiLower(_ byte: UInt8) -> UInt8 {

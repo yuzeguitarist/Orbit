@@ -128,15 +128,26 @@ nonisolated final class OrbitBridgeClient: Sendable {
 
         let fdSnapshot = fdStat
         let byteCount = Int(fdSnapshot.st_size)
-        guard byteCount >= 0 else { return nil }
+        guard byteCount >= 0 else {
+            tokenCache.withLock { $0.valid = false; $0.token = nil }
+            return nil
+        }
         var bytes = [UInt8](repeating: 0, count: byteCount)
         var totalRead = 0
         while totalRead < byteCount {
             let n = bytes.withUnsafeMutableBytes { buf in
                 read(fd, buf.baseAddress!.advanced(by: totalRead), byteCount - totalRead)
             }
-            if n <= 0 { break }
-            totalRead += n
+            if n > 0 {
+                totalRead += n
+            } else if n == 0 {
+                break
+            } else if errno == EINTR {
+                continue
+            } else {
+                tokenCache.withLock { $0.valid = false; $0.token = nil }
+                return nil
+            }
         }
         let token: String?
         if let contents = String(bytes: bytes.prefix(totalRead), encoding: .utf8) {
@@ -146,16 +157,20 @@ nonisolated final class OrbitBridgeClient: Sendable {
             token = nil
         }
 
-        tokenCache.withLock { cache in
-            cache.dev = fdSnapshot.st_dev
-            cache.ino = fdSnapshot.st_ino
-            cache.size = fdSnapshot.st_size
-            cache.mtimeSec = fdSnapshot.st_mtimespec.tv_sec
-            cache.mtimeNsec = fdSnapshot.st_mtimespec.tv_nsec
-            cache.ctimeSec = fdSnapshot.st_ctimespec.tv_sec
-            cache.ctimeNsec = fdSnapshot.st_ctimespec.tv_nsec
-            cache.valid = true
-            cache.token = token
+        if totalRead == byteCount {
+            tokenCache.withLock { cache in
+                cache.dev = fdSnapshot.st_dev
+                cache.ino = fdSnapshot.st_ino
+                cache.size = fdSnapshot.st_size
+                cache.mtimeSec = fdSnapshot.st_mtimespec.tv_sec
+                cache.mtimeNsec = fdSnapshot.st_mtimespec.tv_nsec
+                cache.ctimeSec = fdSnapshot.st_ctimespec.tv_sec
+                cache.ctimeNsec = fdSnapshot.st_ctimespec.tv_nsec
+                cache.valid = true
+                cache.token = token
+            }
+        } else {
+            tokenCache.withLock { $0.valid = false; $0.token = nil }
         }
         return token
     }

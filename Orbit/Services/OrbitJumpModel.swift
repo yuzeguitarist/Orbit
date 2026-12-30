@@ -76,7 +76,7 @@ actor OrbitJumpModel {
             let state = try JSONDecoder().decode(PersistedState.self, from: data)
             transitions = state.transitions
             if data.count > maxStorageBytes {
-                _ = pruneToFit(initialEncodedSize: data.count)
+                _ = pruneToFit(currentEncodedData: nil)
                 scheduleSave()
             }
         } catch {
@@ -104,7 +104,7 @@ actor OrbitJumpModel {
         guard var data = try? encoder.encode(state) else { return }
 
         if data.count > maxStorageBytes {
-            if let prunedData = pruneToFit(initialEncodedSize: data.count, encoder: encoder) {
+            if let prunedData = pruneToFit(currentEncodedData: data, encoder: encoder) {
                 data = prunedData
             } else {
                 let prunedState = PersistedState(version: 1, transitions: transitions)
@@ -122,12 +122,20 @@ actor OrbitJumpModel {
         }
     }
 
-    private func pruneToFit(initialEncodedSize: Int, encoder: JSONEncoder = JSONEncoder()) -> Data? {
-        guard initialEncodedSize > maxStorageBytes else { return nil }
+    private func pruneToFit(currentEncodedData: Data?, encoder: JSONEncoder = JSONEncoder()) -> Data? {
+        let initialData: Data
+        if let currentEncodedData {
+            initialData = currentEncodedData
+        } else {
+            let state = PersistedState(version: 1, transitions: transitions)
+            guard let encoded = try? encoder.encode(state) else { return nil }
+            initialData = encoded
+        }
+        guard initialData.count > maxStorageBytes else { return initialData }
 
         var totalEdges = 0
         for (_, map) in transitions { totalEdges += map.count }
-        guard totalEdges > 0 else { return nil }
+        guard totalEdges > 0 else { return initialData }
 
         var edges: [(from: String, to: String, lastUpdated: TimeInterval)] = []
         edges.reserveCapacity(totalEdges)
@@ -139,7 +147,7 @@ actor OrbitJumpModel {
         edges.sort { $0.lastUpdated < $1.lastUpdated }
 
         var cursor = 0
-        var latestData: Data?
+        var latestData = initialData
         var attempts = 0
         while attempts < 6 {
             let remaining = edges.count - cursor
