@@ -5,6 +5,8 @@ import Foundation
 import Security
 
 nonisolated struct OrbitRelease: Equatable, Sendable {
+    private static let releaseDownloadBaseURL = URL(string: "https://github.com/yuzeguitarist/Orbit/releases/download")!
+
     let version: String
     let pageURL: URL
     /// Where to download from, in order of preference.
@@ -30,10 +32,9 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
               let digest = asset.digest, digest.hasPrefix("sha256:") else { throw UpdateError.invalidRelease }
         version = response.tag_name.hasPrefix("v") ? String(response.tag_name.dropFirst()) : response.tag_name
         pageURL = response.html_url
-        let original = URL(string: "https://github.com/yuzeguitarist/Orbit/releases/download")!
-            .appending(components: response.tag_name, "Orbit.dmg")
+        let original = Self.releaseDownloadBaseURL.appending(components: response.tag_name, "Orbit.dmg")
         downloadURLs = asset.browser_download_url == original ? [original] : [asset.browser_download_url, original]
-        sha256 = String(digest.dropFirst("sha256:".count)).lowercased()
+        sha256 = digest.dropFirst("sha256:".count).lowercased()
     }
 
     func isNewer(than current: String) -> Bool {
@@ -41,21 +42,148 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
     }
 
     static func isVersion(_ version: String, newerThan current: String) -> Bool {
-        guard let new = numbers(version), let old = numbers(current) else { return false }
-        return old.lexicographicallyPrecedes(new)
+        guard let order = compareVersions(current, version) else { return false }
+        return order < 0
     }
 
     /// 1.8 and 1.8.0 are the same version.
     static func isVersion(_ version: String, sameAs other: String) -> Bool {
-        guard let numbers = numbers(version) else { return false }
-        return numbers == self.numbers(other)
+        compareVersions(version, other) == 0
     }
 
-    /// Trailing zeros are dropped, so a shorter list always sorts before its extension.
-    private static func numbers(_ text: String) -> [Int]? {
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-        guard !parts.contains(nil) else { return nil }
-        return Array(parts.compactMap { $0 }.reversed().drop { $0 == 0 }.reversed())
+    private enum ComponentStep {
+        case value(Int)
+        case end
+        case invalid
+    }
+
+    private struct VersionCursor {
+        private let utf8: String.UTF8View
+        private var index: String.UTF8View.Index
+        private var finished: Bool
+
+        init(_ text: String) {
+            self.utf8 = text.utf8
+            self.index = text.utf8.startIndex
+            self.finished = false
+        }
+
+        mutating func next() -> ComponentStep {
+            if finished { return .end }
+            let end = utf8.endIndex
+            if index == end {
+                finished = true
+                return .invalid
+            }
+            var cursor = index
+            var isNegative = false
+            let first = utf8[cursor]
+            if first == 0x2D { // '-'
+                isNegative = true
+                utf8.formIndex(after: &cursor)
+            } else if first == 0x2B { // '+'
+                utf8.formIndex(after: &cursor)
+            }
+            var hasDigit = false
+            var value = 0
+            while cursor < end {
+                let byte = utf8[cursor]
+                if byte == 0x2E { // '.'
+                    utf8.formIndex(after: &cursor)
+                    index = cursor
+                    return hasDigit ? .value(value) : .invalid
+                }
+                guard byte >= 0x30 && byte <= 0x39 else { return .invalid }
+                hasDigit = true
+                let digit = Int(byte - 0x30)
+                let (scaled, mulOverflow) = value.multipliedReportingOverflow(by: 10)
+                if mulOverflow { return .invalid }
+                let (nextValue, addOverflow) = isNegative
+                    ? scaled.subtractingReportingOverflow(digit)
+                    : scaled.addingReportingOverflow(digit)
+                if addOverflow { return .invalid }
+                value = nextValue
+                utf8.formIndex(after: &cursor)
+            }
+            finished = true
+            index = end
+            return hasDigit ? .value(value) : .invalid
+        }
+    }
+
+    /// Compares two dot-separated integer versions with trailing zeros stripped, in one pass with zero allocations.
+    private static func compareVersions(_ lhs: String, _ rhs: String) -> Int? {
+        enum Resolution {
+            case equal
+            case decided(Int)
+            case zeroOnLeft(rhsValue: Int)
+            case zeroOnRight(lhsValue: Int)
+        }
+
+        var leftCursor = VersionCursor(lhs)
+        var rightCursor = VersionCursor(rhs)
+        var resolution = Resolution.equal
+
+        while true {
+            let leftStep = leftCursor.next()
+            let rightStep = rightCursor.next()
+            let leftValue: Int?
+            switch leftStep {
+            case .value(let v): leftValue = v
+            case .end: leftValue = nil
+            case .invalid: return nil
+            }
+            let rightValue: Int?
+            switch rightStep {
+            case .value(let v): rightValue = v
+            case .end: rightValue = nil
+            case .invalid: return nil
+            }
+
+            if leftValue == nil && rightValue == nil {
+                break
+            }
+
+            switch resolution {
+            case .decided:
+                break
+            case .zeroOnLeft(let rhsVal):
+                if let leftValue, leftValue != 0 {
+                    resolution = .decided(rhsVal > 0 ? -1 : 1)
+                }
+            case .zeroOnRight(let lhsVal):
+                if let rightValue, rightValue != 0 {
+                    resolution = .decided(lhsVal < 0 ? -1 : 1)
+                }
+            case .equal:
+                if let leftValue, let rightValue {
+                    if leftValue != rightValue {
+                        if leftValue == 0 {
+                            resolution = .zeroOnLeft(rhsValue: rightValue)
+                        } else if rightValue == 0 {
+                            resolution = .zeroOnRight(lhsValue: leftValue)
+                        } else {
+                            resolution = .decided(leftValue < rightValue ? -1 : 1)
+                        }
+                    }
+                } else if let rightValue {
+                    if rightValue != 0 {
+                        resolution = .decided(-1)
+                    }
+                } else if let leftValue {
+                    if leftValue != 0 {
+                        resolution = .decided(1)
+                    }
+                }
+            }
+        }
+
+        switch resolution {
+        case .equal: return 0
+        case .decided(let order): return order
+        case .zeroOnLeft: return -1
+        case .zeroOnRight: return 1
+        }
     }
 }
 
@@ -306,7 +434,17 @@ nonisolated enum UpdateInstaller {
 
     private static func sha256(of file: URL) throws -> String {
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = SHA256.hash(data: data)
+        let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+        return String(unsafeUninitializedCapacity: 64) { buffer in
+            var offset = 0
+            for byte in digest {
+                buffer[offset] = hexDigits[Int(byte >> 4)]
+                buffer[offset + 1] = hexDigits[Int(byte & 0x0F)]
+                offset += 2
+            }
+            return offset
+        }
     }
 
     private static func run(_ tool: String, _ arguments: [String]) throws {

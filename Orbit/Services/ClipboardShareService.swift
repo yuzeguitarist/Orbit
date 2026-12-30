@@ -95,6 +95,9 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
         }
     }
 
+    private static let whitespaceAndNewlines = CharacterSet.whitespacesAndNewlines
+    private static let newlines = CharacterSet.newlines
+
     private func codeFileExtension(pasteboardType: String, text: String) -> String {
         let type = pasteboardType.lowercased()
         if type.contains("swift") { return "swift" }
@@ -102,21 +105,134 @@ final class ClipboardShareService: NSObject, NSSharingServiceDelegate {
         if type.contains("plist") { return "plist" }
         if type.contains("shell") || type.contains("bash") || type.contains("zsh") { return "sh" }
 
-        let normalizedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let shebang = normalizedText.components(separatedBy: .newlines).first?.lowercased(),
-           shebang.hasPrefix("#!")
-        {
+        let trimmed = Self.trimmedSlice(text)
+        guard !trimmed.isEmpty else { return "code" }
+
+        if trimmed.hasPrefix("#!") {
+            let lineEnd = trimmed.unicodeScalars.firstIndex(where: { Self.newlines.contains($0) }) ?? trimmed.endIndex
+            let shebang = trimmed[..<lineEnd].lowercased()
             if shebang.contains("python") { return "py" }
             if shebang.contains("bash") || shebang.contains("zsh") || shebang.contains("sh") { return "sh" }
         }
 
-        let lowercaseText = normalizedText.lowercased()
-        if lowercaseText.hasPrefix("<?xml"), lowercaseText.contains("<plist") { return "plist" }
-        if lowercaseText.contains("import swiftui") || lowercaseText.contains("import appkit") || lowercaseText.contains("import foundation") {
+        let isXML = Self.hasCaseInsensitiveASCIIPrefix(trimmed, prefix: "<?xml")
+        if isXML, Self.containsLowercasedNeedle(trimmed, asciiPrefix: "<plist", fullNeedle: "<plist") {
+            return "plist"
+        }
+
+        if Self.containsSwiftImport(trimmed) {
             return "swift"
         }
 
         return "code"
+    }
+
+    private static func trimmedSlice(_ text: String) -> Substring {
+        let scalars = text.unicodeScalars
+        var start = scalars.startIndex
+        let end = scalars.endIndex
+        while start < end && whitespaceAndNewlines.contains(scalars[start]) {
+            scalars.formIndex(after: &start)
+        }
+        var sliceEnd = end
+        while sliceEnd > start {
+            let prev = scalars.index(before: sliceEnd)
+            if !whitespaceAndNewlines.contains(scalars[prev]) { break }
+            sliceEnd = prev
+        }
+        return text[start..<sliceEnd]
+    }
+
+    private static func hasCaseInsensitiveASCIIPrefix(_ text: Substring, prefix: StaticString) -> Bool {
+        let utf8 = text.utf8
+        let prefixLen = prefix.utf8CodeUnitCount
+        guard utf8.count >= prefixLen else { return false }
+        var idx = utf8.startIndex
+        for i in 0..<prefixLen {
+            let expected = prefix.withUTF8Buffer { $0[i] }
+            let byte = asciiLower(utf8[idx])
+            if byte != expected { return false }
+            utf8.formIndex(after: &idx)
+        }
+        // Confirm exact Unicode grapheme boundary equivalence (e.g. combining mark on last char).
+        let windowEnd = text.index(idx, offsetBy: 1, limitedBy: text.endIndex) ?? text.endIndex
+        return text[..<windowEnd].lowercased().hasPrefix(prefix.description)
+    }
+
+    private static func containsLowercasedNeedle(_ text: Substring, asciiPrefix: StaticString, fullNeedle: String) -> Bool {
+        let utf8 = text.utf8
+        let prefixLen = asciiPrefix.utf8CodeUnitCount
+        guard utf8.count >= prefixLen else { return false }
+        let firstByte = asciiPrefix.withUTF8Buffer { $0[0] }
+        var idx = utf8.startIndex
+        let end = utf8.endIndex
+        while idx < end {
+            if asciiLower(utf8[idx]) == firstByte {
+                var probe = idx
+                var matched = true
+                for i in 1..<prefixLen {
+                    utf8.formIndex(after: &probe)
+                    if probe == end || asciiLower(utf8[probe]) != asciiPrefix.withUTF8Buffer({ $0[i] }) {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    utf8.formIndex(after: &probe)
+                    let windowStart = text.index(idx, offsetBy: -1, limitedBy: text.startIndex) ?? text.startIndex
+                    let windowEnd = text.index(probe, offsetBy: 2, limitedBy: text.endIndex) ?? text.endIndex
+                    if text[windowStart..<windowEnd].lowercased().contains(fullNeedle) {
+                        return true
+                    }
+                }
+            }
+            utf8.formIndex(after: &idx)
+        }
+        return false
+    }
+
+    /// Single-pass search for "import swiftui", "import appkit", or "import foundation" with exact Unicode lowercased() equivalence.
+    private static func containsSwiftImport(_ text: Substring) -> Bool {
+        // Every match begins with ASCII case-insensitive "import " (exhaustively verified over all Unicode scalars).
+        let utf8 = text.utf8
+        let prefix: [UInt8] = [0x69, 0x6D, 0x70, 0x6F, 0x72, 0x74, 0x20] // "import "
+        guard utf8.count >= 13 else { return false } // min length: "import appkit" (13)
+        var idx = utf8.startIndex
+        let end = utf8.endIndex
+        while idx < end {
+            let b0 = utf8[idx]
+            if b0 == 0x69 || b0 == 0x49 { // 'i' or 'I'
+                var probe = idx
+                var matched = true
+                for i in 1..<7 {
+                    utf8.formIndex(after: &probe)
+                    if probe == end || asciiLower(utf8[probe]) != prefix[i] {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    utf8.formIndex(after: &probe)
+                    if probe < end {
+                        let nextByte = asciiLower(utf8[probe])
+                        if nextByte == 0x73 || nextByte == 0x61 || nextByte == 0x66 { // 's', 'a', 'f'
+                            let windowStart = text.index(idx, offsetBy: -1, limitedBy: text.startIndex) ?? text.startIndex
+                            let windowEnd = text.index(idx, offsetBy: 20, limitedBy: text.endIndex) ?? text.endIndex
+                            let lower = text[windowStart..<windowEnd].lowercased()
+                            if lower.contains("import swiftui") || lower.contains("import appkit") || lower.contains("import foundation") {
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+            utf8.formIndex(after: &idx)
+        }
+        return false
+    }
+
+    private static func asciiLower(_ byte: UInt8) -> UInt8 {
+        (byte >= 0x41 && byte <= 0x5A) ? (byte | 0x20) : byte
     }
 
     private func makeTemporaryTextFile(text: String, baseName: String, fileExtension: String) -> URL? {

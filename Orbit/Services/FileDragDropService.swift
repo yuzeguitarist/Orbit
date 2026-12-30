@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Darwin
 import Foundation
 
 /// 文件拖放处理服务
@@ -95,6 +96,10 @@ final class FileDragDropService {
         guard url.isFileURL else { return false }
 
         // Trash the directory entry itself, including a dangling symbolic link.
-        return (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+        var status = stat()
+        return url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return false }
+            return lstat(path, &status) == 0
+        }
     }
 }
