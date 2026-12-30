@@ -25,17 +25,17 @@ struct AppListPreferences {
 
 extension OrbitConfig {
     static var excludedAppIDs: Set<String> {
-        get { AppListPreferences(defaults: defaults).excludedAppIDs }
+        get { excludedAppIDsValue }
         set { AppListPreferences(defaults: defaults).excludedAppIDs = newValue }
     }
 
     static var pinnedAppIDs: Set<String> {
-        get { AppListPreferences(defaults: defaults).pinnedAppIDs }
+        get { pinnedAppIDsValue }
         set { AppListPreferences(defaults: defaults).pinnedAppIDs = newValue }
     }
 
     static var onlyAppsWithWindows: Bool {
-        get { AppListPreferences(defaults: defaults).onlyAppsWithWindows }
+        get { onlyAppsWithWindowsValue }
         set { AppListPreferences(defaults: defaults).onlyAppsWithWindows = newValue }
     }
 }

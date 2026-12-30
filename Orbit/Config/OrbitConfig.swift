@@ -7,6 +7,7 @@
 
 import AppKit
 import Foundation
+import os
 import SwiftUI
 
 struct TriggerShortcut: Equatable {
@@ -281,10 +282,11 @@ struct OrbitConfig {
         keyLabel: TriggerShortcut.label(for: 48, characters: nil)
     )
 
+    private static let store = OrbitConfigStore(defaults: defaults)
+
     static var longPressThreshold: TimeInterval {
         get {
-            let stored = defaults.double(forKey: DefaultsKey.longPressThreshold)
-            return stored > 0 ? stored : defaultLongPressThreshold
+            store.longPressThreshold()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.longPressThreshold)
@@ -294,8 +296,7 @@ struct OrbitConfig {
     /// 触发用的修饰键
     static var triggerModifier: TriggerModifier {
         get {
-            let stored = defaults.string(forKey: DefaultsKey.triggerModifier)
-            return TriggerModifier(rawValue: stored ?? "") ?? .option
+            store.triggerModifier()
         }
         set {
             defaults.set(newValue.rawValue, forKey: DefaultsKey.triggerModifier)
@@ -304,7 +305,7 @@ struct OrbitConfig {
 
     static var isCmdTabShortcutEnabled: Bool {
         get {
-            defaults.object(forKey: DefaultsKey.cmdTabShortcutEnabled) as? Bool ?? true
+            store.isCmdTabShortcutEnabled()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.cmdTabShortcutEnabled)
@@ -332,8 +333,7 @@ struct OrbitConfig {
     /// 卡片大小
     static var cardSize: CardSize {
         get {
-            let stored = defaults.string(forKey: DefaultsKey.cardSize)
-            return CardSize(rawValue: stored ?? "") ?? .medium
+            store.cardSize()
         }
         set {
             defaults.set(newValue.rawValue, forKey: DefaultsKey.cardSize)
@@ -343,7 +343,7 @@ struct OrbitConfig {
     /// 圆环是否固定在屏幕中心
     static var lockRingToScreenCenter: Bool {
         get {
-            defaults.bool(forKey: DefaultsKey.lockRingToScreenCenter)
+            store.lockRingToScreenCenter()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.lockRingToScreenCenter)
@@ -353,7 +353,7 @@ struct OrbitConfig {
     /// 圆环卡片内容朝向是否保持朝上
     static var lockRingItemsUpright: Bool {
         get {
-            defaults.bool(forKey: DefaultsKey.lockRingItemsUpright)
+            store.lockRingItemsUpright()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.lockRingItemsUpright)
@@ -363,7 +363,7 @@ struct OrbitConfig {
     /// 剪贴板圆环是否启用 Liquid Glass
     static var clipboardRingUsesLiquidGlass: Bool {
         get {
-            defaults.bool(forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
+            store.clipboardRingUsesLiquidGlass()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.clipboardRingUsesLiquidGlass)
@@ -373,8 +373,7 @@ struct OrbitConfig {
     /// 圆环动画速度倍率（1.0 为默认速度）
     static var ringAnimationSpeed: Double {
         get {
-            let stored = defaults.double(forKey: DefaultsKey.ringAnimationSpeed)
-            return stored > 0 ? stored : defaultRingAnimationSpeed
+            store.ringAnimationSpeed()
         }
         set {
             defaults.set(newValue, forKey: DefaultsKey.ringAnimationSpeed)
@@ -412,16 +411,31 @@ struct OrbitConfig {
     /// 当前卡片材质
     static var cardMaterial: CardMaterial {
         get {
-            let stored = defaults.string(forKey: "orbit.cardMaterial")
-            let material = CardMaterial(rawValue: stored ?? "") ?? .system
-            if material == .liquidGlass, !isLiquidGlassAvailable {
-                return .system
-            }
-            return material
+            store.cardMaterial()
         }
         set {
             defaults.set(newValue.rawValue, forKey: "orbit.cardMaterial")
         }
+    }
+
+    static var modifierTriggerModeValue: ModifierTriggerMode {
+        store.modifierTriggerMode()
+    }
+
+    static var customShortcutValue: TriggerShortcut? {
+        store.customShortcut()
+    }
+
+    static var excludedAppIDsValue: Set<String> {
+        store.excludedAppIDs()
+    }
+
+    static var pinnedAppIDsValue: Set<String> {
+        store.pinnedAppIDs()
+    }
+
+    static var onlyAppsWithWindowsValue: Bool {
+        store.onlyAppsWithWindows()
     }
 
     static let selectedCardScale: CGFloat = 1.1
@@ -523,4 +537,193 @@ struct OrbitConfig {
 
     /// 中心区域半径（文件拖入此区域触发操作）
     static var centerDropRadius: CGFloat = 80
+}
+
+/// Synchronized in-memory snapshot of `OrbitConfig.defaults`.
+/// `UserDefaults.didChangeNotification` fires synchronously for every mutation path
+/// (`set`, `removeObject`, `setVolatileDomain`, `register(defaults:)`, `setPersistentDomain`,
+/// `removePersistentDomain`) and on cross-process preference updates, keeping reads O(1) without staleness.
+@MainActor
+private final class OrbitConfigStore {
+    private struct Cache {
+        var longPressThreshold: TimeInterval?
+        var triggerModifier: TriggerModifier?
+        var isCmdTabShortcutEnabled: Bool?
+        var cardSize: CardSize?
+        var lockRingToScreenCenter: Bool?
+        var lockRingItemsUpright: Bool?
+        var clipboardRingUsesLiquidGlass: Bool?
+        var ringAnimationSpeed: Double?
+        var cardMaterial: OrbitConfig.CardMaterial?
+        var modifierTriggerMode: ModifierTriggerMode?
+        var customShortcutLoaded = false
+        var customShortcut: TriggerShortcut?
+        var excludedAppIDs: Set<String>?
+        var pinnedAppIDs: Set<String>?
+        var onlyAppsWithWindows: Bool?
+    }
+
+    private let defaults: UserDefaults
+    private let dirty = OSAllocatedUnfairLock(initialState: false)
+    private var cache = Cache()
+    private nonisolated(unsafe) var observer: NSObjectProtocol?
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        let dirtyFlag = dirty
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: nil
+        ) { _ in
+            dirtyFlag.withLock { $0 = true }
+        }
+    }
+
+    deinit {
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    @inline(__always)
+    private func syncCache() {
+        let needsClear = dirty.withLock { flag -> Bool in
+            guard flag else { return false }
+            flag = false
+            return true
+        }
+        if needsClear {
+            cache = Cache()
+        }
+    }
+
+    func longPressThreshold() -> TimeInterval {
+        syncCache()
+        if let value = cache.longPressThreshold { return value }
+        let stored = defaults.double(forKey: OrbitConfig.DefaultsKey.longPressThreshold)
+        let value = stored > 0 ? stored : OrbitConfig.defaultLongPressThreshold
+        cache.longPressThreshold = value
+        return value
+    }
+
+    func triggerModifier() -> TriggerModifier {
+        syncCache()
+        if let value = cache.triggerModifier { return value }
+        let stored = defaults.string(forKey: OrbitConfig.DefaultsKey.triggerModifier)
+        let value = TriggerModifier(rawValue: stored ?? "") ?? .option
+        cache.triggerModifier = value
+        return value
+    }
+
+    func isCmdTabShortcutEnabled() -> Bool {
+        syncCache()
+        if let value = cache.isCmdTabShortcutEnabled { return value }
+        let value = defaults.object(forKey: OrbitConfig.DefaultsKey.cmdTabShortcutEnabled) as? Bool ?? true
+        cache.isCmdTabShortcutEnabled = value
+        return value
+    }
+
+    func cardSize() -> CardSize {
+        syncCache()
+        if let value = cache.cardSize { return value }
+        let stored = defaults.string(forKey: OrbitConfig.DefaultsKey.cardSize)
+        let value = CardSize(rawValue: stored ?? "") ?? .medium
+        cache.cardSize = value
+        return value
+    }
+
+    func lockRingToScreenCenter() -> Bool {
+        syncCache()
+        if let value = cache.lockRingToScreenCenter { return value }
+        let value = defaults.bool(forKey: OrbitConfig.DefaultsKey.lockRingToScreenCenter)
+        cache.lockRingToScreenCenter = value
+        return value
+    }
+
+    func lockRingItemsUpright() -> Bool {
+        syncCache()
+        if let value = cache.lockRingItemsUpright { return value }
+        let value = defaults.bool(forKey: OrbitConfig.DefaultsKey.lockRingItemsUpright)
+        cache.lockRingItemsUpright = value
+        return value
+    }
+
+    func clipboardRingUsesLiquidGlass() -> Bool {
+        syncCache()
+        if let value = cache.clipboardRingUsesLiquidGlass { return value }
+        let value = defaults.bool(forKey: OrbitConfig.DefaultsKey.clipboardRingUsesLiquidGlass)
+        cache.clipboardRingUsesLiquidGlass = value
+        return value
+    }
+
+    func ringAnimationSpeed() -> Double {
+        syncCache()
+        if let value = cache.ringAnimationSpeed { return value }
+        let stored = defaults.double(forKey: OrbitConfig.DefaultsKey.ringAnimationSpeed)
+        let value = stored > 0 ? stored : OrbitConfig.defaultRingAnimationSpeed
+        cache.ringAnimationSpeed = value
+        return value
+    }
+
+    func cardMaterial() -> OrbitConfig.CardMaterial {
+        syncCache()
+        if let value = cache.cardMaterial { return value }
+        let stored = defaults.string(forKey: "orbit.cardMaterial")
+        let material = OrbitConfig.CardMaterial(rawValue: stored ?? "") ?? .system
+        let value = (material == .liquidGlass && !OrbitConfig.isLiquidGlassAvailable) ? .system : material
+        cache.cardMaterial = value
+        return value
+    }
+
+    func modifierTriggerMode() -> ModifierTriggerMode {
+        syncCache()
+        if let value = cache.modifierTriggerMode { return value }
+        let value = ModifierTriggerMode(rawValue: defaults.string(forKey: "orbit.modifierTriggerMode") ?? "") ?? .hold
+        cache.modifierTriggerMode = value
+        return value
+    }
+
+    func customShortcut() -> TriggerShortcut? {
+        syncCache()
+        if cache.customShortcutLoaded { return cache.customShortcut }
+        let value: TriggerShortcut?
+        if let stored = defaults.dictionary(forKey: "orbit.customShortcut"),
+           let keyCode = stored["keyCode"] as? Int,
+           let modifiers = stored["modifiers"] as? UInt,
+           let keyLabel = stored["keyLabel"] as? String,
+           let code = UInt16(exactly: keyCode) {
+            let shortcut = TriggerShortcut(keyCode: code, modifiers: NSEvent.ModifierFlags(rawValue: modifiers), keyLabel: keyLabel)
+            value = shortcut.isValidCustomShortcut ? shortcut : nil
+        } else {
+            value = nil
+        }
+        cache.customShortcut = value
+        cache.customShortcutLoaded = true
+        return value
+    }
+
+    func excludedAppIDs() -> Set<String> {
+        syncCache()
+        if let value = cache.excludedAppIDs { return value }
+        let value = Set(defaults.stringArray(forKey: "orbit.excludedAppIDs") ?? [])
+        cache.excludedAppIDs = value
+        return value
+    }
+
+    func pinnedAppIDs() -> Set<String> {
+        syncCache()
+        if let value = cache.pinnedAppIDs { return value }
+        let value = Set(defaults.stringArray(forKey: "orbit.pinnedAppIDs") ?? [])
+        cache.pinnedAppIDs = value
+        return value
+    }
+
+    func onlyAppsWithWindows() -> Bool {
+        syncCache()
+        if let value = cache.onlyAppsWithWindows { return value }
+        let value = defaults.bool(forKey: "orbit.onlyAppsWithWindows")
+        cache.onlyAppsWithWindows = value
+        return value
+    }
 }

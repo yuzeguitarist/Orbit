@@ -5,6 +5,7 @@
 //  Created by Yuze Pan on 1/7/26.
 //
 
+import Foundation
 import SwiftUI
 
 /// 弧顶梯形形状 - 严格同心圆扇形，保证平滑曲线
@@ -14,77 +15,72 @@ nonisolated struct ArcTrapezoidShape: Shape {
     /// 圆角半径
     let cornerRadius: CGFloat = 12
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
+    private final class PathKey: NSObject {
+        let width: UInt64
+        let height: UInt64
+        let slantAngle: UInt64
+        let cornerRadius: UInt64
+        private let cachedHash: Int
 
-        let width = rect.width
-        let height = rect.height
-        
-        // 1. 计算几何参数
-        // 假设左右边通过延长线交于一点（圆心），该点位于卡片下方
-        // 倾斜角 theta 即为圆心角的一半
-        let theta = slantAngle * .pi / 180
-        
-        // 计算外圆半径 (Outer Radius)
-        // 几何关系：tan(theta) = (width / 2) / (Radius_apex)
-        // 圆心到顶部直线的垂直距离
-        let radiusToTopLine = (width / 2) / tan(theta)
-        
-        // 圆心坐标 (在 rect 坐标系中)
-        // x: 居中
-        // y: radiusToTopLine (因为 rect.minY = 0, y 向下增加)
-        let center = CGPoint(x: width / 2, y: radiusToTopLine)
-        
-        // 外圆半径 (Top corners to Center)
-        let outerRadius = sqrt(pow(width / 2, 2) + pow(radiusToTopLine, 2))
-        
-        // 内圆半径 (Bottom corners to Center)
-        // 假设侧边是径向的，那么高度直接减去即可吗？
-        // 不完全是，rect.height 是垂直高度。
-        // 还是通过底部宽度计算？
-        // 我们希望底部贴合 rect.maxY.
-        // 底部中心点距离圆心：radiusToTopLine - height
-        // 所以内圆半径是 radiusToTopLine - height (这是最短距离，即垂直距离)
-        // 但我们要的是弧线半径。
-        // 如果内弧顶点的 y = height，那么内弧半径 = radiusToTopLine - height.
-        // 半径 R_in = radiusToTopLine - height
-        let innerRadius = radiusToTopLine - height
-        
-        // 校验：防止半径过小
-        if innerRadius < cornerRadius {
-            return Path(roundedRect: rect, cornerRadius: cornerRadius)
+        init(width: CGFloat, height: CGFloat, slantAngle: Double, cornerRadius: CGFloat) {
+            self.width = Double(width).bitPattern
+            self.height = Double(height).bitPattern
+            self.slantAngle = slantAngle.bitPattern
+            self.cornerRadius = Double(cornerRadius).bitPattern
+            var hasher = Hasher()
+            hasher.combine(self.width)
+            hasher.combine(self.height)
+            hasher.combine(self.slantAngle)
+            hasher.combine(self.cornerRadius)
+            self.cachedHash = hasher.finalize()
         }
-        
-        // 2. 角度参数 (SwiftUI Path 坐标系: 0是右, 90是下, 180是左, 270是上)
-        // 我们的圆心在下方，Top弧在上方。
-        // 实际上圆心在 (Width/2, LargeY).
-        // 顶部弧线对应角度范围：270 +/- theta
-        // 但是，我们的圆心是计算出来的虚拟几何中心。
-        
-        // 让我们修正圆心位置的理解：
-        // 顶部两角是 (0,0) 和 (Width,0).
-        // 它们必须在圆上。由于圆心在 x=Width/2 轴上。
-        // 设圆心为 (Width/2, Cy).
-        // R^2 = (W/2)^2 + Cy^2.
-        // 同时侧边角度是 slantAngle.
-        // 侧边是径向线。
-        // (0,0) 到 (Width/2, Cy) 的向量角度应当对应 slantAngle.
-        // 向量 V = ( -W/2, -Cy ).
-        // tan(angle_vertical) = (W/2) / Cy = tan(theta).
-        // 所以 Cy = (W/2) / tan(theta).
-        // 这与上面计算一致。
-        
-        // 角度约定：
-        // 垂直向上是 270度 (-pi/2)
-        // 左边界角度：270 - theta的角度值
-        // 右边界角度：270 + theta的角度值
+
+        override var hash: Int { cachedHash }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? PathKey else { return false }
+            return width == other.width && height == other.height
+                && slantAngle == other.slantAngle && cornerRadius == other.cornerRadius
+        }
+    }
+
+    private final class CachedPathBox: NSObject {
+        let path: Path
+        init(_ path: Path) { self.path = path }
+    }
+
+    private nonisolated(unsafe) static let pathCache = NSCache<PathKey, CachedPathBox>()
+
+    func path(in rect: CGRect) -> Path {
+        let key = PathKey(width: rect.width, height: rect.height, slantAngle: slantAngle, cornerRadius: cornerRadius)
+        let basePath: Path
+        if let hit = Self.pathCache.object(forKey: key) {
+            basePath = hit.path
+        } else {
+            let built = Self.buildPath(width: rect.width, height: rect.height, slantAngle: slantAngle, cornerRadius: cornerRadius)
+            Self.pathCache.setObject(CachedPathBox(built), forKey: key)
+            basePath = built
+        }
+        if rect.origin == .zero {
+            return basePath
+        }
+        return basePath.offsetBy(dx: rect.minX, dy: rect.minY)
+    }
+
+    private static func buildPath(width: CGFloat, height: CGFloat, slantAngle: Double, cornerRadius: CGFloat) -> Path {
+        let theta = slantAngle * .pi / 180
+        let radiusToTopLine = (width / 2) / tan(theta)
+        let center = CGPoint(x: width / 2, y: radiusToTopLine)
+        let outerRadius = sqrt(pow(width / 2, 2) + pow(radiusToTopLine, 2))
+        let innerRadius = radiusToTopLine - height
+
+        if innerRadius < cornerRadius {
+            return Path(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerRadius: cornerRadius)
+        }
+
         let startAngleDeg = 270 - slantAngle
         let endAngleDeg = 270 + slantAngle
-        
-        // 3. 构建带圆角的扇形路径
-        // 我们不能直接画四条线，要计算圆角内缩
-        
-        // 辅助函数：将极坐标转换为点
+
         func point(angleDeg: Double, radius: CGFloat) -> CGPoint {
             let angleRad = angleDeg * .pi / 180
             return CGPoint(
@@ -92,154 +88,61 @@ nonisolated struct ArcTrapezoidShape: Shape {
                 y: center.y + radius * CGFloat(sin(angleRad))
             )
         }
-        
-        // 修正：我们要画的是"上面"的扇形区块。
-        // 圆心在下方？不，按上面的计算，Cy 是正数 (radiusToTopLine).
-        // Rect (0,0) 在上方。Cy 很大，说明圆心在很下面。
-        // 那么 (0,0) 相对于圆心是 ( -W/2, -Cy ). 都在上方 (负Y方向相对圆心)。
-        // 等等，rect坐标系 y向下。
-        // 圆心 (W/2, Cy). (0,0) 在圆心上方 Cy 处?
-        // 0 < Cy. 所以 (0,0) 在圆心上方.
-        // 我们的弧线是凸向上的 (y < Cy).
-        // 所以半径是 OuterRadius.
-        // 角度确实是 270 (向上).
-        
-        // --- 圆角处理 ---
-        // 我们有4个角。每个角有一个圆角圆心。
-        // 几何推导：
-        // 它是扇形往里缩 r.
-        // 角半角 alpha = theta.
-        // 外圆角圆心半径 R_oc = OuterRadius - r
-        // 内圆角圆心半径 R_ic = InnerRadius + r
-        // 角度偏移: beta = asin(r / R_center)
-        
+
         let r = cornerRadius
-        let R_oc = outerRadius - r
-        let R_ic = innerRadius + r
-        
-        let beta_outer = asin(r / R_oc) * 180 / .pi
-        let beta_inner = asin(r / R_ic) * 180 / .pi
-        
-        // 4个圆弧段
-        // 1. 顶部弧线 (Outer Arc)
-        // 范围：[start + beta, end - beta]
-        // 方向：顺时针 (angle增加)
+        let rOuterCenter = outerRadius - r
+        let rInnerCenter = innerRadius + r
+
+        let betaOuter = asin(r / rOuterCenter) * 180 / .pi
+        let betaInner = asin(r / rInnerCenter) * 180 / .pi
+
+        var path = Path()
         path.addArc(
             center: center,
             radius: outerRadius,
-            startAngle: .degrees(startAngleDeg + beta_outer),
-            endAngle: .degrees(endAngleDeg - beta_outer),
-            clockwise: false // false implies increasing angle (visually clockwise in Y-down?) 
-                             // Wait, 270-10 -> 270+10 is Left to Right.
-                             // Left to Right is Clockwise visual?
-                             // 12 o'clock -> 1 o'clock. Yes.
-                             // But SwiftUI clockwise: false means standard counter-clockwise (increasing radians)?
-                             // Yes. Standard trig: 0->90 is increasing.
-                             // So false means increasing angle.
-                             // So start(260) -> end(280) with clockwise: false.
+            startAngle: .degrees(startAngleDeg + betaOuter),
+            endAngle: .degrees(endAngleDeg - betaOuter),
+            clockwise: false
         )
-        
-        // 2. 右上圆角
-        // 圆心：point(endAngle - beta, R_oc)
-        // 这是一个小圆弧，连接 OuterArc 和 RightLine
-        // 起始角度：endAngle - beta (即 OuterArc切线法向) -> 实际上是径向角度
-        // 结束角度：endAngle + 90?
-        // 此时不仅位置要对，切线也要对。
-        // 圆角圆心在 (270+theta-beta, R_oc).
-        // 它的角度是 (270+theta-beta).
-        // 我们的当前点在 外圆上。
-        // 右上角圆弧中心:
-        let trCenter = point(angleDeg: endAngleDeg - beta_outer, radius: R_oc)
-        // 绘制圆角：从 (OuterArc接点) 到 (RightLine接点)
-        // 接点角度(相对于小圆心):
-        // OuterArc接点: 径向向外 -> -90度相对径向? 不，是径向本身。
-        // 准确说是：我们从小圆心的 "上方"(背离大圆心方向) 开始。
-        // 大圆圆心在 C. 小圆圆心在 P.
-        // 接点 T1 在 C->P 的延长线上。
-        // 所以 T1 相对于 P 的角度，就是 P 相对于 C 的角度。即 (endAngle - beta).
-        // 结束点 T2: 垂直于侧边。侧边角度 (endAngle).
-        // T2 相对于 P 的角度：endAngle + 90.
+        let trCenter = point(angleDeg: endAngleDeg - betaOuter, radius: rOuterCenter)
         path.addArc(
             center: trCenter,
             radius: r,
-            startAngle: .degrees(endAngleDeg - beta_outer),
+            startAngle: .degrees(endAngleDeg - betaOuter),
             endAngle: .degrees(endAngleDeg + 90),
-            clockwise: false // Increasing angle?
-                             // 280 -> 370. Yes.
+            clockwise: false
         )
-        
-        // 3. 右边线 (实际上是隐式的，因为我们直接画内圆角)
-        // 但我们需要画到右下角圆角的起点。
-        // 右下圆角圆心
-        let brCenter = point(angleDeg: endAngleDeg - beta_inner, radius: R_ic)
-        // 右边线即两圆角切点连线
-        
-        // 4. 右下圆角
-        // 起始：垂直于侧边 -> endAngle + 90.
-        // 结束：径向向内 -> endAngle - beta_inner?
-        // 不，内圆角。内圆是空心的。
-        // 圆角圆心在 R_ic. 大圆在 R_inner.
-        // 切点在大圆和小圆之间? 不，小圆在大圆"外侧"(实体侧)。
-        // 实体是在 R > R_inner.
-        // 所以小圆心在 R_ic = R_inner + r.
-        // 切点 T_in 在 C -> P_br 连线上，且在 P_br 内侧。
-        // 即 T_in = P_br - r * u_vec.
-        // 也就是 T_in 离 C 的距离是 R_ic - r = R_inner.
-        // 所以 T_in 相对于 P_br 的角度，是 (P_br 相对于 C 的角度) + 180度.
-        // 即 (endAngle - beta_inner) + 180.
+        let brCenter = point(angleDeg: endAngleDeg - betaInner, radius: rInnerCenter)
         path.addArc(
             center: brCenter,
             radius: r,
             startAngle: .degrees(endAngleDeg + 90),
-            endAngle: .degrees(endAngleDeg - beta_inner + 180),
+            endAngle: .degrees(endAngleDeg - betaInner + 180),
             clockwise: false
         )
-        
-        // 5. 底部弧线 (Inner Arc)
-        // 范围：[end - beta + 180, start + beta + 180]?
-        // 不，我们是沿着 InnerRadius 画。
-        // Inner radius 对应的是 (end - beta) 到 (start + beta) 的角度范围。
-        // 但方向是 从右到左 (decreasing angle).
-        // 所以 clockwise: true.
-        // 角度值还是原始的大圆角度。
         path.addArc(
             center: center,
             radius: innerRadius,
-            startAngle: .degrees(endAngleDeg - beta_inner),
-            endAngle: .degrees(startAngleDeg + beta_inner),
-            clockwise: true // Decreasing angle (Right to Left)
+            startAngle: .degrees(endAngleDeg - betaInner),
+            endAngle: .degrees(startAngleDeg + betaInner),
+            clockwise: true
         )
-        
-        // 6. 左下圆角
-        let blCenter = point(angleDeg: startAngleDeg + beta_inner, radius: R_ic)
-        // 起始：(start + beta) + 180?
-        // 左侧是 startAngle (e.g. 260).
-        // 径向角度 start + beta.
-        // 切点在内侧 -> +180.
-        // 结束：垂直于侧边. 侧边角度 startAngle.
-        // 左侧边法向?
-        // 侧边向外是 startAngle. 向内是 startAngle + 180.
-        // 垂直? startAngle - 90.
+        let blCenter = point(angleDeg: startAngleDeg + betaInner, radius: rInnerCenter)
         path.addArc(
             center: blCenter,
             radius: r,
-            startAngle: .degrees(startAngleDeg + beta_inner + 180),
+            startAngle: .degrees(startAngleDeg + betaInner + 180),
             endAngle: .degrees(startAngleDeg - 90),
             clockwise: false
         )
-        
-        // 7. 左上圆角
-        let tlCenter = point(angleDeg: startAngleDeg + beta_outer, radius: R_oc)
-        // 起始：startAngle - 90.
-        // 结束：startAngle + beta [即径向向外]
+        let tlCenter = point(angleDeg: startAngleDeg + betaOuter, radius: rOuterCenter)
         path.addArc(
             center: tlCenter,
             radius: r,
             startAngle: .degrees(startAngleDeg - 90),
-            endAngle: .degrees(startAngleDeg + beta_outer),
+            endAngle: .degrees(startAngleDeg + betaOuter),
             clockwise: false
         )
-        
         path.closeSubpath()
         return path
     }
@@ -311,6 +214,50 @@ struct AppCardView: View {
     }
 }
 
+/// Ring-wide geometry shared by every card in a single layout pass.
+struct RingMetrics: Equatable {
+    let totalCount: Int
+    let cardSize: CardSize
+    let anglePerCard: Double
+    let radius: CGFloat
+    let halfWidth: CGFloat
+    let enlargedHalfWidth: CGFloat
+    let spacing: CGFloat
+
+    private static let sin15 = CGFloat(sin(15.0 * .pi / 180.0))
+    private static let sin14 = CGFloat(sin(14.0 * .pi / 180.0))
+    private static let sin13 = CGFloat(sin(13.0 * .pi / 180.0))
+
+    init(totalCount: Int, cardSize: CardSize = OrbitConfig.cardSize) {
+        self.totalCount = totalCount
+        self.cardSize = cardSize
+
+        let angle: Double
+        let sinHalf: CGFloat
+        if totalCount <= 6 {
+            angle = 30
+            sinHalf = Self.sin15
+        } else if totalCount <= 8 {
+            angle = 28
+            sinHalf = Self.sin14
+        } else {
+            angle = 26
+            sinHalf = Self.sin13
+        }
+        self.anglePerCard = angle
+
+        let totalArc = Double(max(totalCount - 1, 0)) * angle
+        let baseRadius = cardSize.orbitRadius
+        let thresholdArc: Double = 270
+        let computedRadius = totalArc <= thresholdArc ? baseRadius : baseRadius * CGFloat(totalArc / thresholdArc)
+        self.radius = computedRadius
+        let half = cardSize.halfWidthAtCenter
+        self.halfWidth = half
+        self.enlargedHalfWidth = half * OrbitConfig.selectedCardScale
+        self.spacing = 2 * computedRadius * sinHalf
+    }
+}
+
 /// C形环布局 - 第一个在正上方，支持扇形展开动画（沿圆弧路径）
 struct ArcLayout {
     let index: Int
@@ -332,57 +279,45 @@ struct ArcLayout {
     let contentShift: CGFloat
 
     init(index: Int, totalCount: Int, selectedIndex: Int, animationProgress: Double) {
+        self.init(
+            index: index,
+            metrics: RingMetrics(totalCount: totalCount),
+            selectedIndex: selectedIndex,
+            animationProgress: animationProgress
+        )
+    }
+
+    init(index: Int, metrics: RingMetrics, selectedIndex: Int, animationProgress: Double) {
         self.index = index
-        self.totalCount = totalCount
+        self.totalCount = metrics.totalCount
         self.selectedIndex = selectedIndex
         self.animationProgress = animationProgress
+        self.radius = metrics.radius
 
-        let anglePerCard = Self.anglePerCard(for: totalCount)
-        let totalArc = Double(max(totalCount - 1, 0)) * anglePerCard
-        let baseRadius = OrbitConfig.cardSize.orbitRadius
-
-        // 当弧长超过270度时，开始增大半径
-        let thresholdArc: Double = 270
-        if totalArc <= thresholdArc {
-            radius = baseRadius
-        } else {
-            // 超出部分按比例增大半径
-            let scale = totalArc / thresholdArc
-            radius = baseRadius * CGFloat(scale)
-        }
-
-        let finalOrbitAngle: Double
-        if totalCount > 1 {
-            let step = totalArc / Double(totalCount - 1)
-            finalOrbitAngle = step * Double(index)
-        } else {
-            finalOrbitAngle = 0
-        }
-
-        orbitAngle = finalOrbitAngle * animationProgress
+        let finalOrbitAngle = metrics.totalCount > 1 ? metrics.anglePerCard * Double(index) : 0
+        let orbit = finalOrbitAngle * animationProgress
+        self.orbitAngle = orbit
         // 外层 rotationEffect(orbitAngle) 会让卡片旋转 orbitAngle 度
         // 原来的朝向是 orbitAngle * 0.96
         // 所以这里需要：-orbitAngle + orbitAngle * 0.96 = -orbitAngle * 0.04
-        cardRotation = -orbitAngle * 0.04
+        self.cardRotation = -orbit * 0.04
 
         if index == selectedIndex {
-            zIndex = 1000
+            self.zIndex = 1000
+            self.contentShift = 0
         } else {
             // 让前面的卡片压住后面的卡片
-            zIndex = Double(totalCount - index)
-        }
-
-        let half = OrbitConfig.cardSize.halfWidthAtCenter
-        let enlarged = half * OrbitConfig.selectedCardScale
-        let spacing = 2 * radius * CGFloat(sin(anglePerCard / 2 * .pi / 180))
-        var visible = -half...half
-        if index != selectedIndex {
+            self.zIndex = Double(metrics.totalCount - index)
+            let half = metrics.halfWidth
+            let enlarged = metrics.enlargedHalfWidth
+            let spacing = metrics.spacing
             // 前一张卡片盖住左侧，紧随其后的选中卡片盖住右侧
             let left = index == 0 ? -half : (index - 1 == selectedIndex ? enlarged : half) - spacing
             let right = index + 1 == selectedIndex ? spacing - enlarged : half
-            visible = max(-half, left)...min(half, right)
+            let lower = max(-half, left)
+            let upper = min(half, right)
+            self.contentShift = (lower + upper) * 0.5
         }
-        contentShift = (visible.lowerBound + visible.upperBound) / 2
     }
 
     /// 计算卡片在窗口中的实际位置
@@ -401,31 +336,8 @@ struct ArcLayout {
 
     /// 根据应用数量计算需要的窗口大小
     static func windowSize(forAppCount count: Int) -> CGFloat {
-        let anglePerCard = anglePerCard(for: count)
-        let totalArc = Double(max(count - 1, 0)) * anglePerCard
-        let baseRadius = OrbitConfig.cardSize.orbitRadius
-        let cardHeight = OrbitConfig.cardSize.cardHeight
-
-        let thresholdArc: Double = 270
-        let radius: CGFloat
-        if totalArc <= thresholdArc {
-            radius = baseRadius
-        } else {
-            let scale = totalArc / thresholdArc
-            radius = baseRadius * CGFloat(scale)
-        }
-
+        let metrics = RingMetrics(totalCount: count)
         // 窗口大小 = 半径 * 2 + 卡片高度 + 边距
-        return (radius + cardHeight) * 2 + 50
-    }
-
-    private static func anglePerCard(for count: Int) -> Double {
-        if count <= 6 {
-            return 30
-        } else if count <= 8 {
-            return 28
-        } else {
-            return 26
-        }
+        return (metrics.radius + metrics.cardSize.cardHeight) * 2 + 50
     }
 }

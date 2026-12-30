@@ -33,8 +33,6 @@ struct OrbitCardView<Content: View>: View {
     private var cardWidth: CGFloat { cardSize.cardWidth }
     private var cardHeight: CGFloat { cardSize.cardHeight }
     private let slantAngle: Double = 10
-    private var edgeResistanceRange: CGFloat { max(120, cardWidth) }
-    private var edgeInset: CGFloat { max(35, cardWidth * 0.25) }
 
     private var isDarkCard: Bool {
         OrbitConfig.isDarkCard(in: colorScheme)
@@ -215,75 +213,90 @@ struct OrbitCardView<Content: View>: View {
             height: translation.height - lastTranslation.height
         )
         lastTranslation = translation
-        let adjusted = applyEdgeResistance(to: delta, currentOffset: constrainedOffset)
-        constrainedOffset = clampOffsetToBounds(CGSize(
-            width: constrainedOffset.width + adjusted.width,
-            height: constrainedOffset.height + adjusted.height
-        ))
+        let size = cardSize
+        let width = size.cardWidth
+        let height = size.cardHeight
+        let inset = max(35, width * 0.25)
+        let safeBounds = windowBounds.insetBy(
+            dx: width * 0.5 + inset,
+            dy: height * 0.5 + inset
+        )
+        let adjusted = applyEdgeResistance(
+            to: delta,
+            currentOffset: constrainedOffset,
+            safeBounds: safeBounds,
+            resistanceRange: max(120, width)
+        )
+        constrainedOffset = clampOffsetToBounds(
+            CGSize(
+                width: constrainedOffset.width + adjusted.width,
+                height: constrainedOffset.height + adjusted.height
+            ),
+            safeBounds: safeBounds
+        )
         return constrainedOffset
     }
 
-    private func applyEdgeResistance(to delta: CGSize, currentOffset: CGSize) -> CGSize {
+    private func applyEdgeResistance(
+        to delta: CGSize,
+        currentOffset: CGSize,
+        safeBounds: CGRect,
+        resistanceRange: CGFloat
+    ) -> CGSize {
         guard windowBounds.width > 0, windowBounds.height > 0 else {
             return delta
         }
 
         let currentX = originalPosition.x + currentOffset.width
         let currentY = originalPosition.y + currentOffset.height
-        let baseVector = CGVector(dx: currentX - windowCenter.x, dy: currentY - windowCenter.y)
-        let baseRadius = sqrt(baseVector.dx * baseVector.dx + baseVector.dy * baseVector.dy)
+        let baseDx = currentX - windowCenter.x
+        let baseDy = currentY - windowCenter.y
+        let baseRadius = hypot(baseDx, baseDy)
         guard baseRadius > 0.0001 else { return delta }
 
-        let outward = CGVector(dx: baseVector.dx / baseRadius, dy: baseVector.dy / baseRadius)
-        let deltaVector = CGVector(dx: delta.width, dy: delta.height)
-        let radial = deltaVector.dx * outward.dx + deltaVector.dy * outward.dy
-        let tangential = CGVector(
-            dx: deltaVector.dx - radial * outward.dx,
-            dy: deltaVector.dy - radial * outward.dy
-        )
+        let invRadius = 1 / baseRadius
+        let outDx = baseDx * invRadius
+        let outDy = baseDy * invRadius
+        let radial = delta.width * outDx + delta.height * outDy
+        let tanDx = delta.width - radial * outDx
+        let tanDy = delta.height - radial * outDy
 
         var adjustedRadial = radial
         if radial > 0 {
-            let maxRadius = maxRadiusAlong(direction: outward, fallbackRadius: baseRadius)
+            let maxRadius = maxRadiusAlong(dx: outDx, dy: outDy, safeBounds: safeBounds, fallbackRadius: baseRadius)
             let remaining = max(0, maxRadius - baseRadius)
-            if remaining < edgeResistanceRange {
-                let factor = max(0, remaining / edgeResistanceRange)
+            if remaining < resistanceRange {
+                let factor = max(0, remaining / resistanceRange)
                 adjustedRadial = radial * factor
             }
         }
 
         return CGSize(
-            width: tangential.dx + adjustedRadial * outward.dx,
-            height: tangential.dy + adjustedRadial * outward.dy
+            width: tanDx + adjustedRadial * outDx,
+            height: tanDy + adjustedRadial * outDy
         )
     }
 
-    private func maxRadiusAlong(direction: CGVector, fallbackRadius: CGFloat) -> CGFloat {
-        let safeBounds = windowBounds.insetBy(
-            dx: cardWidth * 0.5 + edgeInset,
-            dy: cardHeight * 0.5 + edgeInset
-        )
+    private func maxRadiusAlong(dx: CGFloat, dy: CGFloat, safeBounds: CGRect, fallbackRadius: CGFloat) -> CGFloat {
         guard safeBounds.width > 0, safeBounds.height > 0 else { return fallbackRadius }
 
-        var candidates: [CGFloat] = []
-        if abs(direction.dx) > 0.0001 {
-            candidates.append((safeBounds.minX - windowCenter.x) / direction.dx)
-            candidates.append((safeBounds.maxX - windowCenter.x) / direction.dx)
+        var best = CGFloat.infinity
+        if abs(dx) > 0.0001 {
+            let tMin = (safeBounds.minX - windowCenter.x) / dx
+            if tMin > 0 && tMin < best { best = tMin }
+            let tMax = (safeBounds.maxX - windowCenter.x) / dx
+            if tMax > 0 && tMax < best { best = tMax }
         }
-        if abs(direction.dy) > 0.0001 {
-            candidates.append((safeBounds.minY - windowCenter.y) / direction.dy)
-            candidates.append((safeBounds.maxY - windowCenter.y) / direction.dy)
+        if abs(dy) > 0.0001 {
+            let tMin = (safeBounds.minY - windowCenter.y) / dy
+            if tMin > 0 && tMin < best { best = tMin }
+            let tMax = (safeBounds.maxY - windowCenter.y) / dy
+            if tMax > 0 && tMax < best { best = tMax }
         }
-
-        let positive = candidates.filter { $0 > 0 }
-        return positive.min() ?? fallbackRadius
+        return best.isFinite ? best : fallbackRadius
     }
 
-    private func clampOffsetToBounds(_ offset: CGSize) -> CGSize {
-        let safeBounds = windowBounds.insetBy(
-            dx: cardWidth * 0.5 + edgeInset,
-            dy: cardHeight * 0.5 + edgeInset
-        )
+    private func clampOffsetToBounds(_ offset: CGSize, safeBounds: CGRect) -> CGSize {
         guard safeBounds.width > 0, safeBounds.height > 0 else { return offset }
 
         let centerX = originalPosition.x + offset.width

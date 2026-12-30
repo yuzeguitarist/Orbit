@@ -10,14 +10,14 @@ import Foundation
 
 /// 表示一个正在运行的应用程序信息
 struct AppInfo: Hashable {
-    let id: String
-    let name: String
-    let firstLetter: Character?
-    let bundleURL: URL?
-    let processIdentifier: pid_t
+    nonisolated let id: String
+    nonisolated let name: String
+    nonisolated let firstLetter: Character?
+    nonisolated let bundleURL: URL?
+    nonisolated let processIdentifier: pid_t
 
     // 规则使用应用 ID；操作必须绑定到展示时的实例，避免 PID 被复用。
-    private let application: NSRunningApplication
+    nonisolated private let application: NSRunningApplication
 
     init(_ application: NSRunningApplication) {
         self.application = application
@@ -32,13 +32,51 @@ struct AppInfo: Hashable {
         AppListService.shared.icon(for: application, appID: id, bundleURL: bundleURL)
     }
 
-    /// 展示快照和键盘导航共用同一次转写。
-    private static func firstLetter(of name: String) -> Character? {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else { return nil }
+    // `firstLetter(of:)` is a pure, locale-independent function of a name string.
+    // Non-ASCII names invoke ICU transliteration; NSCache avoids repeating it across snapshots.
+    private nonisolated final class LetterBox: NSObject {
+        let letter: Character?
+        init(_ letter: Character?) { self.letter = letter }
+    }
+    private nonisolated(unsafe) static let transliteratedLetterCache = NSCache<NSString, LetterBox>()
 
-        let latinized = trimmedName.applyingTransform(.toLatin, reverse: false) ?? trimmedName
-        let stripped = latinized.applyingTransform(.stripDiacritics, reverse: false) ?? latinized
+    /// 展示快照和键盘导航共用同一次转写。
+    private nonisolated static func firstLetter(of name: String) -> Character? {
+        // ASCII bytes are fixed points of Latin transliteration and diacritic stripping:
+        // ASCII letters stay identical and ASCII non-letters never produce letters.
+        let utf8 = name.utf8
+        var index = utf8.startIndex
+        while index < utf8.endIndex {
+            let byte = utf8[index]
+            if byte < 0x80 {
+                if byte >= 0x41 && byte <= 0x5A {
+                    return Character(UnicodeScalar(byte))
+                }
+                if byte >= 0x61 && byte <= 0x7A {
+                    return Character(UnicodeScalar(byte &- 32))
+                }
+                utf8.formIndex(after: &index)
+            } else {
+                let tail = String(name[index...])
+                let cacheKey = tail as NSString
+                if let cached = transliteratedLetterCache.object(forKey: cacheKey) {
+                    return cached.letter
+                }
+                let letter = transliteratedFirstLetter(of: tail)
+                transliteratedLetterCache.setObject(LetterBox(letter), forKey: cacheKey)
+                return letter
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func transliteratedFirstLetter(of text: String) -> Character? {
+        let trimmedName = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return nil }
+        let mutable = NSMutableString(string: trimmedName)
+        CFStringTransform(mutable, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let stripped = mutable as String
         guard let firstLetter = stripped.unicodeScalars.first(where: CharacterSet.letters.contains) else { return nil }
         return String(firstLetter).uppercased().first
     }
@@ -99,11 +137,11 @@ struct AppInfo: Hashable {
         isCurrentInstance && application.terminate()
     }
 
-    static func == (lhs: AppInfo, rhs: AppInfo) -> Bool {
+    nonisolated static func == (lhs: AppInfo, rhs: AppInfo) -> Bool {
         lhs.application == rhs.application && lhs.processIdentifier == rhs.processIdentifier
     }
 
-    func hash(into hasher: inout Hasher) {
+    nonisolated func hash(into hasher: inout Hasher) {
         hasher.combine(application)
         hasher.combine(processIdentifier)
     }
