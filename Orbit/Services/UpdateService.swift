@@ -58,44 +58,43 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
     }
 
     private struct VersionCursor {
-        private let utf8: String.UTF8View
-        private var index: String.UTF8View.Index
+        private let bytes: UnsafeBufferPointer<UInt8>
+        private var index: Int
         private var finished: Bool
 
-        init(_ text: String) {
-            self.utf8 = text.utf8
-            self.index = text.utf8.startIndex
+        init(_ bytes: UnsafeBufferPointer<UInt8>) {
+            self.bytes = bytes
+            self.index = 0
             self.finished = false
         }
 
         mutating func next() -> ComponentStep {
             if finished { return .end }
-            let end = utf8.endIndex
-            if index == end {
+            let count = bytes.count
+            if index == count {
                 finished = true
                 return .invalid
             }
             var cursor = index
             var isNegative = false
-            let first = utf8[cursor]
+            let first = bytes[cursor]
             if first == 0x2D { // '-'
                 isNegative = true
-                utf8.formIndex(after: &cursor)
+                cursor &+= 1
             } else if first == 0x2B { // '+'
-                utf8.formIndex(after: &cursor)
+                cursor &+= 1
             }
             var hasDigit = false
             var value = 0
-            while cursor < end {
-                let byte = utf8[cursor]
+            while cursor < count {
+                let byte = bytes[cursor]
                 if byte == 0x2E { // '.'
-                    utf8.formIndex(after: &cursor)
-                    index = cursor
+                    index = cursor &+ 1
                     return hasDigit ? .value(value) : .invalid
                 }
                 guard byte >= 0x30 && byte <= 0x39 else { return .invalid }
                 hasDigit = true
-                let digit = Int(byte - 0x30)
+                let digit = Int(byte &- 0x30)
                 let (scaled, mulOverflow) = value.multipliedReportingOverflow(by: 10)
                 if mulOverflow { return .invalid }
                 let (nextValue, addOverflow) = isNegative
@@ -103,16 +102,26 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
                     : scaled.addingReportingOverflow(digit)
                 if addOverflow { return .invalid }
                 value = nextValue
-                utf8.formIndex(after: &cursor)
+                cursor &+= 1
             }
             finished = true
-            index = end
+            index = count
             return hasDigit ? .value(value) : .invalid
         }
     }
 
     /// Compares two dot-separated integer versions with trailing zeros stripped, in one pass with zero allocations.
     private static func compareVersions(_ lhs: String, _ rhs: String) -> Int? {
+        var left = lhs
+        var right = rhs
+        return left.withUTF8 { leftBytes in
+            right.withUTF8 { rightBytes in
+                compareVersionBytes(leftBytes, rightBytes)
+            }
+        }
+    }
+
+    private static func compareVersionBytes(_ leftBytes: UnsafeBufferPointer<UInt8>, _ rightBytes: UnsafeBufferPointer<UInt8>) -> Int? {
         enum Resolution {
             case equal
             case decided(Int)
@@ -120,8 +129,8 @@ nonisolated struct OrbitRelease: Equatable, Sendable {
             case zeroOnRight(lhsValue: Int)
         }
 
-        var leftCursor = VersionCursor(lhs)
-        var rightCursor = VersionCursor(rhs)
+        var leftCursor = VersionCursor(leftBytes)
+        var rightCursor = VersionCursor(rightBytes)
         var resolution = Resolution.equal
 
         while true {
