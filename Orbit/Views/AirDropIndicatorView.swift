@@ -14,10 +14,12 @@ struct AirDropIndicatorView: View {
     var collapse: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let airDropImage: NSImage? = NSSharingService(named: .sendViaAirDrop)?.image
+
     /// SF Symbols has no AirDrop symbol. The system's sharing service provides the real icon.
     @ViewBuilder
     private var airDropIcon: some View {
-        if let image = NSSharingService(named: .sendViaAirDrop)?.image {
+        if let image = Self.airDropImage {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

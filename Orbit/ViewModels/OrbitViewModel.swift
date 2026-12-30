@@ -6,70 +6,72 @@
 //
 
 import AppKit
-import Combine
 import Foundation
+import Observation
 import SwiftUI
 
 /// Orbit 主视图模型
 /// 管理应用列表、选中状态、动画状态等
 @MainActor
-final class OrbitViewModel: ObservableObject {
-    // MARK: - Published Properties
+@Observable
+final class OrbitViewModel {
+    // MARK: - Observable State
 
     /// 当前运行的应用列表
-    @Published private(set) var apps: [AppInfo] = []
+    private(set) var apps: [AppInfo] = []
 
     /// 当前选中的应用索引
-    @Published private(set) var selectedIndex: Int = -1
+    private(set) var selectedIndex: Int = -1
 
     /// UI 是否正在展开动画中
-    @Published var isExpanding = false
+    var isExpanding = false
 
     /// UI 是否完全展开
-    @Published var isFullyExpanded = false
+    var isFullyExpanded = false
 
     /// 每个卡片的动画进度（0-1）
-    @Published var cardAnimationProgress: [Double] = []
+    var cardAnimationProgress: [Double] = []
 
     /// 鼠标锚点位置
-    @Published var anchorPosition: CGPoint = .zero
+    @ObservationIgnored var anchorPosition: CGPoint = .zero
 
     // MARK: - 拖拽相关属性
 
     /// 每个卡片的拖拽状态（同一应用可有多个运行实例）
-    @Published private(set) var cardDragStates: [pid_t: CardDragState] = [:]
+    private(set) var cardDragStates: [pid_t: CardDragState] = [:]
 
     /// 每个卡片的消散进度（同一应用可有多个运行实例）
-    @Published private(set) var cardDissolveProgress: [pid_t: Double] = [:]
+    private(set) var cardDissolveProgress: [pid_t: Double] = [:]
 
     var isVortexVisible: Bool { !cardDragStates.isEmpty }
-    private var requiresExplicitSelection = false
+    @ObservationIgnored private var requiresExplicitSelection = false
 
     var canCommitOnRelease: Bool {
-        selectedApp != nil && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
+        let idx = selectedIndex
+        return idx >= 0 && idx < apps.count && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
     }
 
     /// 文件拖拽状态
-    @Published private(set) var fileDragState: FileDragState = .idle
+    private(set) var fileDragState: FileDragState = .idle
 
     /// AirDrop 指示器状态
-    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden {
+    var airDropIndicatorState: AirDropIndicatorState = .hidden {
         didSet { if airDropIndicatorState != .vortex { trashPromptShown = false } }
     }
-    var trashPromptShown = false
-    var openingHover = OpeningHover()
+    @ObservationIgnored var trashPromptShown = false
+    @ObservationIgnored var openingHover = OpeningHover()
 
     /// AirDrop 转旋涡的计时器
-    private let dropTimer = CenterDropTimer()
+    @ObservationIgnored private let dropTimer = CenterDropTimer()
 
     // MARK: - Private Properties
 
-    private var letterMatchCache: [Character: [Int]] = [:] // 首字母匹配缓存
-    private var currentLetterIndex: [Character: Int] = [:] // 当前字母循环索引
-    private var contextAppId: String?
-    private var animationSequenceId = UUID()
-    private var dissolveSequenceIds: [pid_t: UUID] = [:]
-    private var deferredCollapse: (speed: Double, completion: () -> Void)?
+    @ObservationIgnored private var letterMatchCache: [Character: [Int]] = [:] // 首字母匹配缓存
+    @ObservationIgnored private var currentLetterIndex: [Character: Int] = [:] // 当前字母循环索引
+    @ObservationIgnored private var contextAppId: String?
+    @ObservationIgnored private var animationSequenceId = UUID()
+    @ObservationIgnored private var dissolveSequenceIds: [pid_t: UUID] = [:]
+    @ObservationIgnored private var deferredCollapse: (speed: Double, completion: () -> Void)?
 
     private var visibleCount: Int {
         min(apps.count, OrbitConfig.maxVisibleCards)
@@ -85,16 +87,33 @@ final class OrbitViewModel: ObservableObject {
 
     /// Keep the global indices so a displayed card always commits the same process.
     var visibleApps: ArraySlice<AppInfo> {
+        let allApps = apps
         let start = pageIndex * OrbitConfig.maxVisibleCards
-        return apps[start...].prefix(OrbitConfig.maxVisibleCards)
+        let end = min(allApps.count, start + OrbitConfig.maxVisibleCards)
+        return start < end ? allApps[start..<end] : allApps[0..<0]
     }
 
     var vortexProximity: CGFloat {
-        guard let (pid, state) = cardDragStates.first,
-              let index = visibleApps.firstIndex(where: { $0.processIdentifier == pid }) else { return 0 }
-        let slot = index - visibleApps.startIndex
-        let layout = ArcLayout(index: slot, totalCount: visibleApps.count, selectedIndex: -1,
-                               animationProgress: getCardAnimationProgress(index: slot))
+        let drags = cardDragStates
+        guard let (pid, state) = drags.first else { return 0 }
+        let allApps = apps
+        let start = pageIndex * OrbitConfig.maxVisibleCards
+        let end = min(allApps.count, start + OrbitConfig.maxVisibleCards)
+        var found = -1
+        var idx = start
+        while idx < end {
+            if allApps[idx].processIdentifier == pid {
+                found = idx
+                break
+            }
+            idx += 1
+        }
+        guard found >= 0 else { return 0 }
+        let slot = found - start
+        let progress = cardAnimationProgress
+        let animProgress = slot < progress.count ? progress[slot] : 0
+        let layout = ArcLayout(index: slot, totalCount: end - start, selectedIndex: -1,
+                               animationProgress: animProgress)
         let origin = layout.cardPosition(relativeTo: .zero)
         let distance = hypot(origin.x + state.offset.width, origin.y + state.offset.height)
         let radius = OrbitConfig.vortexActivationRadius
@@ -253,19 +272,34 @@ final class OrbitViewModel: ObservableObject {
     func selectByIndex(_ index: Int) {
         guard apps.indices.contains(index), !isVortexVisible else { return }
         requiresExplicitSelection = false
-        openingHover.reset()
+        if isFullyExpanded {
+            openingHover.clear()
+        } else {
+            openingHover.reset()
+        }
         selectedIndex = index
     }
 
     func hoverByIndex(_ index: Int) {
-        guard !isVortexVisible, !requiresExplicitSelection, visibleApps.indices.contains(index), selectedIndex != index else { return }
+        guard !isVortexVisible, !requiresExplicitSelection else { return }
+        let start = pageIndex * OrbitConfig.maxVisibleCards
+        let end = min(apps.count, start + OrbitConfig.maxVisibleCards)
+        guard index >= start && index < end, selectedIndex != index else { return }
         selectedIndex = index
         Haptics.play(.selection)
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        openingHover.update(index, isInside: isInside)
-        if isFullyExpanded, isInside { hoverByIndex(index) }
+        if isFullyExpanded {
+            if isInside {
+                openingHover.clear()
+                hoverByIndex(index)
+            } else {
+                openingHover.update(index, isInside: false)
+            }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
     }
 
     func pointerMoved() {
@@ -280,7 +314,12 @@ final class OrbitViewModel: ObservableObject {
     /// 通过首字母选择
     /// - Returns: 是否匹配到应用
     func selectByLetter(_ letter: Character) -> Bool {
-        let upperLetter = letter.uppercased().first ?? letter
+        let upperLetter: Character
+        if let ascii = letter.asciiValue {
+            upperLetter = (ascii >= 0x61 && ascii <= 0x7A) ? Character(UnicodeScalar(ascii &- 32)) : letter
+        } else {
+            upperLetter = letter.uppercased().first ?? letter
+        }
 
         guard let matchingIndices = letterMatchCache[upperLetter], !matchingIndices.isEmpty else {
             return false // 无匹配
@@ -390,7 +429,8 @@ final class OrbitViewModel: ObservableObject {
     // MARK: - 卡片动画 / 拖拽对外接口（供 View 调用）
 
     func getCardAnimationProgress(index: Int) -> Double {
-        index < cardAnimationProgress.count ? cardAnimationProgress[index] : 0
+        let progress = cardAnimationProgress
+        return index < progress.count ? progress[index] : 0
     }
 
     func getCardDragState(pid: pid_t) -> CardDragState {
@@ -402,16 +442,35 @@ final class OrbitViewModel: ObservableObject {
     }
 
     func updateCardDragState(pid: pid_t, state: CardDragState) {
-        let current = getCardDragState(pid: pid)
+        let drags = cardDragStates
+        let current = drags[pid] ?? .idle
         guard isExpanding || isFullyExpanded, fileDragState == .idle,
-              cardDragStates.isEmpty || current.isDragging,
-              !current.isEquivalentForRendering(to: state),
-              let app = visibleApps.first(where: { $0.processIdentifier == pid }) else { return }
+              drags.isEmpty || current.isDragging,
+              !current.isEquivalentForRendering(to: state) else { return }
+        let allApps = apps
+        let start = pageIndex * OrbitConfig.maxVisibleCards
+        let end = min(allApps.count, start + OrbitConfig.maxVisibleCards)
+        var foundIndex = -1
+        var idx = start
+        while idx < end {
+            if allApps[idx].processIdentifier == pid {
+                foundIndex = idx
+                break
+            }
+            idx += 1
+        }
+        guard foundIndex >= 0 else { return }
+        let app = allApps[foundIndex]
         requiresExplicitSelection = true
-        var transaction = Transaction()
-        transaction.disablesAnimations = state.isDragging || current.isDragging
-        withTransaction(transaction) {
-            cardDragStates[pid] = state == .idle ? nil : state
+        let nextValue: CardDragState? = state == .idle ? nil : state
+        if state.isDragging || current.isDragging {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                cardDragStates[pid] = nextValue
+            }
+        } else {
+            cardDragStates[pid] = nextValue
         }
         if case .nearVortex = state {
             if case .nearVortex = current {} else { Haptics.play(.threshold) }

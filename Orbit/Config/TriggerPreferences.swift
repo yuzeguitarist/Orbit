@@ -13,24 +13,12 @@ enum ModifierTriggerMode: String, CaseIterable, Identifiable {
 
 extension OrbitConfig {
     static var modifierTriggerMode: ModifierTriggerMode {
-        get {
-            ModifierTriggerMode(rawValue: defaults.string(forKey: "orbit.modifierTriggerMode") ?? "") ?? .hold
-        }
-        set {
-            defaults.set(newValue.rawValue, forKey: "orbit.modifierTriggerMode")
-        }
+        get { modifierTriggerModeValue }
+        set { defaults.set(newValue.rawValue, forKey: "orbit.modifierTriggerMode") }
     }
 
     static var customShortcut: TriggerShortcut? {
-        get {
-            guard let stored = defaults.dictionary(forKey: "orbit.customShortcut"),
-                  let keyCode = stored["keyCode"] as? Int,
-                  let modifiers = stored["modifiers"] as? UInt,
-                  let keyLabel = stored["keyLabel"] as? String,
-                  let code = UInt16(exactly: keyCode) else { return nil }
-            let shortcut = TriggerShortcut(keyCode: code, modifiers: NSEvent.ModifierFlags(rawValue: modifiers), keyLabel: keyLabel)
-            return shortcut.isValidCustomShortcut ? shortcut : nil
-        }
+        get { customShortcutValue }
         set {
             guard let newValue, newValue.isValidCustomShortcut else {
                 defaults.removeObject(forKey: "orbit.customShortcut")

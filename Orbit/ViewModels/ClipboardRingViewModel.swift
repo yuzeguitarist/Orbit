@@ -6,12 +6,13 @@
 //
 
 import AppKit
-import Combine
 import Foundation
+import Observation
 import SwiftUI
 
 @MainActor
-final class ClipboardRingViewModel: ObservableObject {
+@Observable
+final class ClipboardRingViewModel {
     static let maxVisibleCards = 9
 
     enum LoadState: Equatable {
@@ -22,36 +23,36 @@ final class ClipboardRingViewModel: ObservableObject {
         case failed(String, recovery: DeckRecovery? = nil)
     }
 
-    @Published private(set) var items: [OrbitClipboardSummary] = []
-    @Published var selectedIndex: Int = -1
-    @Published var isExpanding = false
-    @Published var isFullyExpanded = false
-    @Published var cardAnimationProgress: [Double] = []
-    @Published private(set) var cardDragStates: [String: CardDragState] = [:]
-    @Published private(set) var cardDissolveProgress: [String: Double] = [:]
-    @Published var airDropIndicatorState: AirDropIndicatorState = .hidden
-    @Published var loadState: LoadState = .idle
+    private(set) var items: [OrbitClipboardSummary] = []
+    var selectedIndex: Int = -1
+    var isExpanding = false
+    var isFullyExpanded = false
+    var cardAnimationProgress: [Double] = []
+    private(set) var cardDragStates: [String: CardDragState] = [:]
+    private(set) var cardDissolveProgress: [String: Double] = [:]
+    var airDropIndicatorState: AirDropIndicatorState = .hidden
+    var loadState: LoadState = .idle
     /// Decoded together with `items`, so drawing a card never decodes an image.
-    private(set) var thumbnails: [String: CGImage] = [:]
+    @ObservationIgnored private(set) var thumbnails: [String: CGImage] = [:]
 
-    private var isPresentationActive = false
-    private var pendingStartAnimation = false
-    private var loadRequestId = UUID()
-    private var shareRequestId = UUID()
-    private var loadTask: Task<Void, Never>?
-    private var copyTask: Task<Void, Never>?
-    private var requiresExplicitSelection = false
-    private var animationSequenceId = UUID()
-    private var dissolveSequenceIds: [String: UUID] = [:]
-    private var deferredCollapse: (speed: Double, completion: () -> Void)?
-    private let dropTimer = CenterDropTimer()
-    private var activeDropId: String?
-    var deletePromptShown = false
-    var openingHover = OpeningHover()
+    @ObservationIgnored private var isPresentationActive = false
+    @ObservationIgnored private var pendingStartAnimation = false
+    @ObservationIgnored private var loadRequestId = UUID()
+    @ObservationIgnored private var shareRequestId = UUID()
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var copyTask: Task<Void, Never>?
+    @ObservationIgnored private var requiresExplicitSelection = false
+    @ObservationIgnored private var animationSequenceId = UUID()
+    @ObservationIgnored private var dissolveSequenceIds: [String: UUID] = [:]
+    @ObservationIgnored private var deferredCollapse: (speed: Double, completion: () -> Void)?
+    @ObservationIgnored private let dropTimer = CenterDropTimer()
+    @ObservationIgnored private var activeDropId: String?
+    @ObservationIgnored var deletePromptShown = false
+    @ObservationIgnored var openingHover = OpeningHover()
 
-    private let bridgeClient: OrbitBridgeClient
-    private let deckStatus: () -> DeckApp.Status
-    private let presentShare: (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void
+    @ObservationIgnored private let bridgeClient: OrbitBridgeClient
+    @ObservationIgnored private let deckStatus: () -> DeckApp.Status
+    @ObservationIgnored private let presentShare: (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void
 
     init(bridgeClient: OrbitBridgeClient = .shared,
          presentShare: @escaping (OrbitClipboardPayload, @escaping (Bool) -> Void) -> Void = {
@@ -73,7 +74,9 @@ final class ClipboardRingViewModel: ObservableObject {
     }
 
     var canCommitOnRelease: Bool {
-        loadState == .loaded && !requiresExplicitSelection && actionableSelection != nil
+        guard loadState == .loaded, !requiresExplicitSelection, canSelectItem else { return false }
+        let idx = selectedIndex
+        return idx >= 0 && idx < items.count
     }
 
     var canSwitchRing: Bool {
@@ -328,7 +331,11 @@ final class ClipboardRingViewModel: ObservableObject {
     func selectByIndex(_ index: Int) -> Bool {
         guard canSelectItem, items.indices.contains(index) else { return false }
         requiresExplicitSelection = false
-        openingHover.reset()
+        if isFullyExpanded {
+            openingHover.clear()
+        } else {
+            openingHover.reset()
+        }
         loadState = .loaded
         selectedIndex = index
         return true
@@ -341,8 +348,16 @@ final class ClipboardRingViewModel: ObservableObject {
     }
 
     func hover(_ index: Int, isInside: Bool) {
-        openingHover.update(index, isInside: isInside)
-        if isFullyExpanded, isInside { hoverByIndex(index) }
+        if isFullyExpanded {
+            if isInside {
+                openingHover.clear()
+                hoverByIndex(index)
+            } else {
+                openingHover.update(index, isInside: false)
+            }
+        } else {
+            openingHover.update(index, isInside: isInside)
+        }
     }
 
     func pointerMoved() {
@@ -384,7 +399,8 @@ final class ClipboardRingViewModel: ObservableObject {
     // MARK: - Drag handling
 
     func getCardAnimationProgress(index: Int) -> Double {
-        index < cardAnimationProgress.count ? cardAnimationProgress[index] : 0
+        let progress = cardAnimationProgress
+        return index < progress.count ? progress[index] : 0
     }
 
     func getCardDragState(itemId: String) -> CardDragState {
@@ -404,17 +420,23 @@ final class ClipboardRingViewModel: ObservableObject {
     }
 
     func updateCardDragState(itemId: String, state: CardDragState) {
-        let currentState = cardDragStates[itemId] ?? .idle
-        guard isPresentationActive, cardDragStates.isEmpty || currentState.isDragging, copyTask == nil,
+        let drags = cardDragStates
+        let currentState = drags[itemId] ?? .idle
+        guard isPresentationActive, drags.isEmpty || currentState.isDragging, copyTask == nil,
               !currentState.isEquivalentForRendering(to: state),
               items.contains(where: { $0.uniqueId == itemId }) else { return }
         requiresExplicitSelection = true
         if state.isDragging, case .failed = loadState { loadState = .loaded }
 
-        var transaction = Transaction()
-        transaction.disablesAnimations = state.isDragging || currentState.isDragging
-        withTransaction(transaction) {
-            cardDragStates[itemId] = state == .idle ? nil : state
+        let nextValue: CardDragState? = state == .idle ? nil : state
+        if state.isDragging || currentState.isDragging {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                cardDragStates[itemId] = nextValue
+            }
+        } else {
+            cardDragStates[itemId] = nextValue
         }
 
         switch state {
