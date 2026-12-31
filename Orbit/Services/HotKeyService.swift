@@ -17,6 +17,8 @@ final class HotKeyService: ObservableObject {
     private static let toggleModeNotification = NSNotification.Name("OrbitToggleMode")
     private static let shouldShowNotification = NSNotification.Name("OrbitShouldShow")
     private static let cycleSelectionNotification = NSNotification.Name("OrbitCycleSelection")
+    /// "Orbt". Deck looks for it in eventSourceUserData, so that a key Orbit used is no double tap there.
+    private static let ownedEventMark: Int64 = 0x4F72_6274
 
     @Published private(set) var hasPermission = false
 
@@ -164,6 +166,10 @@ final class HotKeyService: ObservableObject {
             // A busy main run loop can deliver two widely separated taps back-to-back.
             let time = TimeInterval(event.timestamp) / 1_000_000_000
             perform(state.flagsChanged(flags, at: time, config: currentConfiguration()))
+            // Other apps must still learn that the key is up, so the event is marked and not withheld.
+            if state.ownsModifierChange(to: flags) {
+                event.setIntegerValueField(.eventSourceUserData, value: Self.ownedEventMark)
+            }
             if keyCode == 56 || keyCode == 60 {
                 let both = UInt(NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK)
                 let shift = state.shiftChanged(pressed: flags.contains(.shift), bothPressed: flags.rawValue & both == both,

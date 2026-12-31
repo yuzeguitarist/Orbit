@@ -30,6 +30,15 @@ struct HotKeyState {
             case .custom: return "customShortcut"
             }
         }
+
+        /// The modifier keys that keep the ring open. Letting go of one commits the selection.
+        var modifiers: NSEvent.ModifierFlags {
+            switch self {
+            case .modifier(let modifier): return NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
+            case .cmdTab, .cmdShiftTab: return .command
+            case .custom(let shortcut): return shortcut.modifiers
+            }
+        }
     }
 
     enum Action: Equatable {
@@ -44,6 +53,7 @@ struct HotKeyState {
 
     var isVisible: Bool { activeSource != nil }
     private var activeSource: Source?
+    private var ownedModifiers: NSEvent.ModifierFlags = []
     private var configuration: Configuration?
     private var modifierHeld = false
     private var interrupted = false
@@ -96,12 +106,7 @@ struct HotKeyState {
         updateConfiguration(config, into: &actions)
         if ownsShift, flags.contains(.shift) { shiftTapPending = false }
         if let source = activeSource {
-            let required: NSEvent.ModifierFlags
-            switch source {
-            case .modifier(let modifier): required = NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
-            case .cmdTab, .cmdShiftTab: required = .command
-            case .custom(let shortcut): required = shortcut.modifiers
-            }
+            let required = source.modifiers
             if !required.isEmpty, !flags.contains(required) {
                 activeSource = nil
                 shiftTapPending = false
@@ -137,6 +142,13 @@ struct HotKeyState {
             interrupted = false
         }
         return actions
+    }
+
+    /// The modifier keys of a shortcut that Orbit used belong to it until they are up, even if the ring closes sooner.
+    mutating func ownsModifierChange(to flags: NSEvent.ModifierFlags) -> Bool {
+        let released = ownedModifiers.subtracting(flags)
+        ownedModifiers.subtract(released)
+        return !released.isEmpty
     }
 
     mutating func shiftChanged(pressed: Bool, bothPressed: Bool = false,
@@ -189,6 +201,7 @@ struct HotKeyState {
         }
         if let shortcut = config.customShortcut, code == shortcut.keyCode, modifiers == shortcut.modifiers {
             consumedKeys.insert(code)
+            ownedModifiers.formUnion(modifiers)
             if case .custom = activeSource {
                 cancel(into: &actions)
             } else if isVisible {
@@ -200,6 +213,7 @@ struct HotKeyState {
         }
         if cmdTab {
             consumedKeys.insert(code)
+            ownedModifiers.formUnion(modifiers)
             let previous = modifiers.contains(.shift)
             if isVisible {
                 activeSource = .cmdTab
@@ -230,7 +244,9 @@ struct HotKeyState {
     mutating func holdElapsed(config: Configuration) -> [Action] {
         guard configuration == config, holdIsArmed, modifierHeld, !interrupted, !isVisible else { return [] }
         var actions: [Action] = []
-        show(.modifier(config.modifier), into: &actions)
+        let source = Source.modifier(config.modifier)
+        ownedModifiers.formUnion(source.modifiers)
+        show(source, into: &actions)
         return actions
     }
 
