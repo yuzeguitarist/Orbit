@@ -31,7 +31,7 @@ struct HotKeyState {
             }
         }
 
-        /// The modifier keys that are down when this source opens a ring.
+        /// The modifier keys that keep the ring open. Letting go of one commits the selection.
         var modifiers: NSEvent.ModifierFlags {
             switch self {
             case .modifier(let modifier): return NSEvent.ModifierFlags(rawValue: UInt(modifier.cgFlag.rawValue))
@@ -52,11 +52,7 @@ struct HotKeyState {
     private static let tapInterval: ClosedRange<TimeInterval> = 0...0.35
 
     var isVisible: Bool { activeSource != nil }
-    private var activeSource: Source? {
-        didSet {
-            if let activeSource { ownedModifiers.formUnion(activeSource.modifiers) }
-        }
-    }
+    private var activeSource: Source?
     private var ownedModifiers: NSEvent.ModifierFlags = []
     private var configuration: Configuration?
     private var modifierHeld = false
@@ -148,7 +144,7 @@ struct HotKeyState {
         return actions
     }
 
-    /// The modifier keys that opened a ring belong to Orbit until they are up, even if the ring closes sooner.
+    /// The modifier keys of a shortcut that Orbit used belong to it until they are up, even if the ring closes sooner.
     mutating func ownsModifierChange(to flags: NSEvent.ModifierFlags) -> Bool {
         let released = ownedModifiers.subtracting(flags)
         ownedModifiers.subtract(released)
@@ -205,6 +201,7 @@ struct HotKeyState {
         }
         if let shortcut = config.customShortcut, code == shortcut.keyCode, modifiers == shortcut.modifiers {
             consumedKeys.insert(code)
+            ownedModifiers.formUnion(modifiers)
             if case .custom = activeSource {
                 cancel(into: &actions)
             } else if isVisible {
@@ -216,6 +213,7 @@ struct HotKeyState {
         }
         if cmdTab {
             consumedKeys.insert(code)
+            ownedModifiers.formUnion(modifiers)
             let previous = modifiers.contains(.shift)
             if isVisible {
                 activeSource = .cmdTab
@@ -246,7 +244,9 @@ struct HotKeyState {
     mutating func holdElapsed(config: Configuration) -> [Action] {
         guard configuration == config, holdIsArmed, modifierHeld, !interrupted, !isVisible else { return [] }
         var actions: [Action] = []
-        show(.modifier(config.modifier), into: &actions)
+        let source = Source.modifier(config.modifier)
+        ownedModifiers.formUnion(source.modifiers)
+        show(source, into: &actions)
         return actions
     }
 

@@ -263,6 +263,16 @@ struct HotKeyServiceTests {
         #expect(owned == [true, true, false])
     }
 
+    @Test func everyModifierOfTheKeyPressBelongsToOrbitInAnyReleaseOrder() {
+        for first in [NSEvent.ModifierFlags.command, .shift] {
+            var state = HotKeyState()
+            let held: NSEvent.ModifierFlags = [.command, .shift]
+            _ = state.keyDown(48, flags: held, isRepeat: false, config: configuration())
+            let owned = [held.subtracting(first), [], .shift].map { state.ownsModifierChange(to: $0) }
+            #expect(owned == [true, true, false])
+        }
+    }
+
     @Test func otherModifiersPressedDuringARingStayWithOtherApps() {
         var state = HotKeyState()
         _ = state.keyDown(48, flags: .command, isRepeat: false, config: configuration())
