@@ -111,8 +111,6 @@ private struct ClipboardCardsLayer: View {
             .offset(dragState.offset)
             .zIndex(dragState == .idle ? layout.zIndex : 1500)
             .onTapGesture(perform: choose)
-            .onHover { viewModel.hover(index, isInside: $0) }
-            .onContinuousHover { if case .active = $0 { viewModel.pointerMoved() } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.spokenDescription)
             .accessibilityAddTraits(.isButton)

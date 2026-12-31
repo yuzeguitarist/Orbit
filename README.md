@@ -34,7 +34,7 @@ The only request Orbit makes on its own looks for updates about once a day, or h
 - Long-press a modifier key (default: Option ⌥) to summon Orbit anywhere.
 - Keyboard navigation: Tab/arrows, 1-9, and first-letter cycling for quick targeting.
 - Drag an app into the vortex and release to request a normal quit.
-- Drop files on AirDrop to share them, or hold until the trash prompt appears.
+- Drop files on an app to open them there, on AirDrop to share them, or hold until the trash prompt appears.
 - Clipboard ring with a preview of the selected item, powered by [Deck](https://deckclip.app).
 - Trackpad haptics while you move between cards and drag them to the center.
 - Customizable card size/material, launch-at-login, and menu bar controls.
@@ -80,6 +80,7 @@ Or use the packaged `.dmg` from Releases.
 
 ## Usage
 - Hold Option by default, or configure a double-tap-and-hold gesture or a custom shortcut. An F key on its own keeps Orbit open until you choose a card or dismiss it.
+- Move the pointer towards a card to select it, however far beyond the ring. Move it back to the center to select nothing.
 - Release the trigger modifier, click a card or press Enter to confirm. Esc cancels the selection.
 - Cmd+Tab starts with the most recently used eligible app. Tab, the arrow keys and initials work across pages. Numbers 1–9 select a card on the current page.
 - Scroll with two fingers or the mouse wheel to move between cards one at a time.

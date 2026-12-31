@@ -73,42 +73,32 @@ enum CardDragState: Equatable {
     }
 }
 
-/// Cards sweep under the pointer while a ring opens, so hovering selects nothing until they settle.
-/// Remember the card the pointer ended up on, and use it only if the pointer actually travelled there.
-struct OpeningHover {
+/// The card that the pointer points at, by its direction from the center of the ring.
+struct RingPointer {
+    /// A ring can open with the pointer already towards a card, so it points at nothing before it has moved this far.
     static let minimumTravel: CGFloat = 24
 
-    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
-    private var origin: CGPoint = .zero
-    private var index: Int?
+    var location: () -> CGPoint = { NSEvent.mouseLocation }
+    private(set) var slot: Int?
+    private var origin: CGPoint?
 
-    /// Starts over when a ring opens and when the keyboard selects a card while opening.
+    /// Starts over when a ring opens.
     mutating func reset() {
-        origin = pointer()
-        index = nil
+        origin = location()
+        slot = nil
     }
 
-    /// Discards any pending opening-hover target once the ring is already open.
-    mutating func clear() {
-        index = nil
-    }
-
-    mutating func update(_ index: Int, isInside: Bool) {
-        if isInside {
-            self.index = index
-        } else if self.index == index {
-            self.index = nil
+    /// - Returns: Whether the pointer now points at something else. Only then does it change the selection,
+    ///   so a pointer at rest never undoes a choice made with the keyboard.
+    mutating func update(around center: CGPoint, in metrics: RingMetrics) -> Bool {
+        let location = location()
+        if let origin {
+            guard hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel else { return false }
+            self.origin = nil
         }
-    }
-
-    /// Keeps the card until the pointer has travelled far enough. Near a screen edge the ring can open with a card
-    /// already under the pointer, which then never enters it again.
-    mutating func take() -> Int? {
-        guard let index else { return nil }
-        let location = pointer()
-        guard hypot(location.x - origin.x, location.y - origin.y) >= Self.minimumTravel else { return nil }
-        self.index = nil
-        return index
+        let previous = slot
+        slot = metrics.slot(right: location.x - center.x, up: location.y - center.y)
+        return slot != previous
     }
 }
 

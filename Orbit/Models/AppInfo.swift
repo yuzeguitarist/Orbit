@@ -117,12 +117,12 @@ struct AppInfo: Hashable {
         } else {
             activated = application.activate(options: [.activateAllWindows])
         }
-        guard !isInView || !activated, let url = reopenURL else { return activated }
+        guard !isInView || !activated, let url = applicationURL else { return activated }
         Self.reopen(url)
         return true
     }
 
-    private var reopenURL: URL? {
+    private var applicationURL: URL? {
         // Steam 等应用运行在没有 .app 扩展名的包里，直接打开只会在访达中显示文件夹。
         let installed = application.bundleIdentifier.flatMap(NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
         guard let url = [bundleURL, installed].compactMap(\.self).first(where: Self.isApplication),
@@ -141,6 +141,17 @@ struct AppInfo: Hashable {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.addsToRecentItems = false
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    }
+
+    func open(_ files: [URL]) -> Bool {
+        guard isCurrentInstance, let applicationURL else { return false }
+        Self.openFiles(files, applicationURL)
+        return true
+    }
+
+    /// 由测试替换，避免真的打开文件。
+    static var openFiles: ([URL], URL) -> Void = { files, application in
+        NSWorkspace.shared.open(files, withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration())
     }
 
     /// 仅请求正常退出，让应用保留保存文稿和取消退出的机会。

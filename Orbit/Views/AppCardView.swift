@@ -257,6 +257,18 @@ struct RingMetrics: Equatable {
         self.enlargedHalfWidth = half * OrbitConfig.selectedCardScale
         self.spacing = 2 * computedRadius * sinHalf
     }
+
+    /// The card in a direction from the center, however far away. The hole in the middle and the open part of the ring
+    /// hold no card. Each card covers the one after it, so a slot ends where its own card does.
+    func slot(right: CGFloat, up: CGFloat) -> Int? {
+        let hole = radius - cardSize.cardHeight / 2 * OrbitConfig.selectedCardScale
+        guard totalCount > 0, hypot(right, up) >= hole else { return nil }
+        let halfCard = asin(halfWidth / radius) * 180 / .pi
+        let clockwise = atan2(right, up) * 180 / .pi
+        let fromFirstEdge = (clockwise + halfCard + 360).truncatingRemainder(dividingBy: 360)
+        let slot = Int(max(0, ((fromFirstEdge - 2 * halfCard) / anglePerCard).rounded(.up)))
+        return slot < totalCount ? slot : nil
+    }
 }
 
 /// C形环布局 - 第一个在正上方，支持扇形展开动画（沿圆弧路径）

@@ -21,7 +21,12 @@ final class OrbitViewModel {
     private(set) var apps: [AppInfo] = []
 
     /// 当前选中的应用索引
-    private(set) var selectedIndex: Int = -1
+    private(set) var selectedIndex: Int = -1 {
+        didSet { if selectedIndex >= 0 { pageIndex = selectedIndex / OrbitConfig.maxVisibleCards } }
+    }
+
+    /// The page on show, which stays when nothing on it is selected.
+    private(set) var pageIndex = 0
 
     /// UI 是否正在展开动画中
     var isExpanding = false
@@ -48,7 +53,7 @@ final class OrbitViewModel {
 
     var canCommitOnRelease: Bool {
         let idx = selectedIndex
-        return idx >= 0 && idx < apps.count && !requiresExplicitSelection && !isVortexVisible && fileDragState == .idle
+        return idx >= 0 && idx < apps.count && !requiresExplicitSelection && !isVortexVisible && fileDragState.centerOperations.isEmpty
     }
 
     /// 文件拖拽状态
@@ -59,7 +64,7 @@ final class OrbitViewModel {
         didSet { if airDropIndicatorState != .vortex { trashPromptShown = false } }
     }
     @ObservationIgnored var trashPromptShown = false
-    @ObservationIgnored var openingHover = OpeningHover()
+    @ObservationIgnored var pointer = RingPointer()
 
     /// AirDrop 转旋涡的计时器
     @ObservationIgnored private let dropTimer = CenterDropTimer()
@@ -82,8 +87,6 @@ final class OrbitViewModel {
     var pageCount: Int {
         (apps.count + OrbitConfig.maxVisibleCards - 1) / OrbitConfig.maxVisibleCards
     }
-
-    var pageIndex: Int { max(0, selectedIndex) / OrbitConfig.maxVisibleCards }
 
     /// Keep the global indices so a displayed card always commits the same process.
     var visibleApps: ArraySlice<AppInfo> {
@@ -127,6 +130,12 @@ final class OrbitViewModel {
         return apps[selectedIndex]
     }
 
+    /// The app a file would be dropped on: the selected one, while the pointer is what selects it.
+    var pointedApp: AppInfo? {
+        guard !requiresExplicitSelection, pointer.slot == selectedIndex - visibleApps.startIndex else { return nil }
+        return selectedApp
+    }
+
     /// 应用数量
     var appCount: Int {
         apps.count
@@ -154,6 +163,7 @@ final class OrbitViewModel {
     func refreshApps(excludingProcessIdentifier: pid_t? = nil) {
         apps = AppListService.shared.getRunningApps(excludingProcessIdentifier: excludingProcessIdentifier)
         selectedIndex = -1
+        pageIndex = 0
         resetAnimationState()
         buildLetterCache()
     }
@@ -169,7 +179,7 @@ final class OrbitViewModel {
         self.animationSequenceId = animationSequenceId
         isExpanding = true
         isFullyExpanded = false
-        openingHover.reset()
+        pointer.reset()
         let count = visibleCount
         let speed = OrbitConfig.ringAnimationSpeed
         let clampedSpeed = max(speed, 0.1)
@@ -197,7 +207,6 @@ final class OrbitViewModel {
             guard self.animationSequenceId == animationSequenceId else { return }
             self.isExpanding = false
             self.isFullyExpanded = true
-            self.resolveOpeningHover()
         }
     }
 
@@ -253,13 +262,13 @@ final class OrbitViewModel {
     /// 选择下一个（顺时针）
     func selectNext() {
         guard !apps.isEmpty else { return }
-        selectByIndex((selectedIndex + 1) % apps.count)
+        selectByIndex(selectedIndex < 0 ? visibleApps.startIndex : (selectedIndex + 1) % apps.count)
     }
 
     /// 选择上一个（逆时针）
     func selectPrevious() {
         guard !apps.isEmpty else { return }
-        selectByIndex((max(selectedIndex, 0) - 1 + apps.count) % apps.count)
+        selectByIndex((max(selectedIndex, visibleApps.startIndex) - 1 + apps.count) % apps.count)
     }
 
     /// 通过数字选择（1-9）
@@ -272,43 +281,22 @@ final class OrbitViewModel {
     func selectByIndex(_ index: Int) {
         guard apps.indices.contains(index), !isVortexVisible else { return }
         requiresExplicitSelection = false
-        if isFullyExpanded {
-            openingHover.clear()
-        } else {
-            openingHover.reset()
-        }
         selectedIndex = index
     }
 
-    func hoverByIndex(_ index: Int) {
-        guard !isVortexVisible, !requiresExplicitSelection else { return }
-        let start = pageIndex * OrbitConfig.maxVisibleCards
-        let end = min(apps.count, start + OrbitConfig.maxVisibleCards)
-        guard index >= start && index < end, selectedIndex != index else { return }
+    /// Follows the pointer, which may also point at no card.
+    func hoverByIndex(_ index: Int?) {
+        let index = index ?? -1
+        guard selectedIndex != index else { return }
         selectedIndex = index
-        Haptics.play(.selection)
+        if index >= 0 { Haptics.play(.selection) }
     }
 
-    func hover(_ index: Int, isInside: Bool) {
-        if isFullyExpanded {
-            if isInside {
-                openingHover.clear()
-                hoverByIndex(index)
-            } else {
-                openingHover.update(index, isInside: false)
-            }
-        } else {
-            openingHover.update(index, isInside: isInside)
-        }
-    }
-
-    func pointerMoved() {
-        if isFullyExpanded { resolveOpeningHover() }
-    }
-
-    /// 快速甩到卡片上时，展开动画可能还没结束，松手前补上这次悬停。
-    func resolveOpeningHover() {
-        if let index = openingHover.take() { hoverByIndex(index) }
+    /// - Parameter center: The center of the ring on the screen.
+    func pointerMoved(around center: CGPoint) {
+        guard !isVortexVisible, !requiresExplicitSelection,
+              pointer.update(around: center, in: RingMetrics(totalCount: visibleApps.count)) else { return }
+        hoverByIndex(pointer.slot.map { visibleApps.startIndex + $0 })
     }
 
     /// 通过首字母选择
@@ -519,7 +507,7 @@ final class OrbitViewModel {
         dissolveSequenceIds.removeAll()
         deferredCollapse = nil
         requiresExplicitSelection = false
-        openingHover.reset()
+        pointer.reset()
         fileDragState = .idle
         airDropIndicatorState = .hidden
         dropTimer.cancel()
@@ -567,6 +555,7 @@ final class OrbitViewModel {
         } else if selectedIndex > index {
             selectedIndex -= 1
         }
+        pageIndex = min(pageIndex, max(pageCount - 1, 0))
 
         // 重建字母缓存
         buildLetterCache()
@@ -582,7 +571,6 @@ final class OrbitViewModel {
     /// 文件拖拽进入窗口
     func handleFileDragEntered(urls: [URL]) {
         dropTimer.cancel()
-        requiresExplicitSelection = true
         airDropIndicatorState = .hidden
         fileDragState = FileDragState(urls: urls)
 
@@ -634,11 +622,19 @@ final class OrbitViewModel {
     /// 文件拖拽释放
     func handleFileDragPerformed(urls: [URL], isOverCenter: Bool, allowed: NSDragOperation) -> Bool {
         defer { handleFileDragExited() }
-        guard isOverCenter, !urls.isEmpty, fileDragState.urls == urls else { return false }
-        switch fileDropOperation(allowed: allowed) {
-        case .copy: return FileDragDropService.shared.shareViaAirDrop(urls: urls)
-        case .move: return FileDragDropService.shared.moveToTrash(urls: urls)
-        default: return false
+        guard !urls.isEmpty, fileDragState.urls == urls else { return false }
+        let accepted = if isOverCenter {
+            switch fileDropOperation(allowed: allowed) {
+            case .copy: FileDragDropService.shared.shareViaAirDrop(urls: urls)
+            case .move: FileDragDropService.shared.moveToTrash(urls: urls)
+            default: false
+            }
+        } else {
+            // Opening leaves the files where they are.
+            !allowed.isDisjoint(with: [.copy, .link, .generic]) && pointedApp?.open(urls) == true
         }
+        // Releasing the trigger after a drop must not switch apps as well.
+        if accepted { requiresExplicitSelection = true }
+        return accepted
     }
 }

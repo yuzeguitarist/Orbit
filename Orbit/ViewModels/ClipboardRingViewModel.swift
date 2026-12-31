@@ -48,7 +48,7 @@ final class ClipboardRingViewModel {
     @ObservationIgnored private let dropTimer = CenterDropTimer()
     @ObservationIgnored private var activeDropId: String?
     @ObservationIgnored var deletePromptShown = false
-    @ObservationIgnored var openingHover = OpeningHover()
+    @ObservationIgnored var pointer = RingPointer()
 
     @ObservationIgnored private let bridgeClient: OrbitBridgeClient
     @ObservationIgnored private let deckStatus: () -> DeckApp.Status
@@ -194,7 +194,7 @@ final class ClipboardRingViewModel {
         self.animationSequenceId = animationSequenceId
         isExpanding = true
         isFullyExpanded = false
-        openingHover.reset()
+        pointer.reset()
         let count = visibleCount
         let speed = OrbitConfig.ringAnimationSpeed
         let clampedSpeed = max(speed, 0.1)
@@ -220,7 +220,6 @@ final class ClipboardRingViewModel {
             guard self.animationSequenceId == animationSequenceId else { return }
             self.isExpanding = false
             self.isFullyExpanded = true
-            self.resolveOpeningHover()
         }
     }
 
@@ -331,41 +330,24 @@ final class ClipboardRingViewModel {
     func selectByIndex(_ index: Int) -> Bool {
         guard canSelectItem, items.indices.contains(index) else { return false }
         requiresExplicitSelection = false
-        if isFullyExpanded {
-            openingHover.clear()
-        } else {
-            openingHover.reset()
-        }
         loadState = .loaded
         selectedIndex = index
         return true
     }
 
-    func hoverByIndex(_ index: Int) {
-        guard canSelectItem, !requiresExplicitSelection, items.indices.contains(index), selectedIndex != index else { return }
+    /// Follows the pointer, which may also point at no card.
+    func hoverByIndex(_ index: Int?) {
+        let index = index ?? -1
+        guard canSelectItem, !requiresExplicitSelection, selectedIndex != index, index < items.count else { return }
         selectedIndex = index
-        Haptics.play(.selection)
+        if index >= 0 { Haptics.play(.selection) }
     }
 
-    func hover(_ index: Int, isInside: Bool) {
-        if isFullyExpanded {
-            if isInside {
-                openingHover.clear()
-                hoverByIndex(index)
-            } else {
-                openingHover.update(index, isInside: false)
-            }
-        } else {
-            openingHover.update(index, isInside: isInside)
-        }
-    }
-
-    func pointerMoved() {
-        if isFullyExpanded { resolveOpeningHover() }
-    }
-
-    func resolveOpeningHover() {
-        if let index = openingHover.take() { hoverByIndex(index) }
+    /// - Parameter center: The center of the ring on the screen.
+    func pointerMoved(around center: CGPoint) {
+        guard canSelectItem, !requiresExplicitSelection,
+              pointer.update(around: center, in: RingMetrics(totalCount: visibleCount)) else { return }
+        hoverByIndex(pointer.slot)
     }
 
     func copySelectedItem(completion: @escaping @MainActor (Int?) -> Void) {

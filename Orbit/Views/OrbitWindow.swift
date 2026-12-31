@@ -70,7 +70,7 @@ class DragDropContainerView: NSView {
         let operation = fileDragDelegate?.fileDragUpdated(
             isOverCenter: overCenter, allowed: Self.allowedOperations(mask, modifiers: NSEvent.modifierFlags)
         ) ?? []
-        // 系统只接受 mask 中的操作。分享还是移到废纸篓由当时的提示决定，与返回值无关。
+        // 系统只接受 mask 中的操作。分享、移到废纸篓还是用应用打开，由当时的提示和选中的卡片决定，与返回值无关。
         return mask.contains(operation) ? operation : mask
     }
 
@@ -83,7 +83,7 @@ class DragDropContainerView: NSView {
     }
 
     override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        isLocationOverCenter(convert(sender.draggingLocation, from: nil))
+        true
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
@@ -210,9 +210,13 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         case copyOnly
     }
 
+    /// Moving with a file, or with anything else that is being dragged, points at a card just the same.
+    private static let pointerEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+
     private var panel: OrbitPanel?
     private let ringCoordinator = OrbitRingCoordinator()
     private var localEventMonitor: Any?
+    private var pointerMonitor: Any?
     private var toggleObserver: Any?
     private var cycleObserver: Any?
     private var dismissalState = OrbitDismissalState()
@@ -252,7 +256,8 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         let apps = ringCoordinator.appViewModel
         let clipboard = ringCoordinator.clipboardViewModel
         if source == .release {
-            if ringCoordinator.mode == .apps { apps.resolveOpeningHover() } else { clipboard.resolveOpeningHover() }
+            // The last movement may still be waiting behind the key that was released.
+            followPointer()
             let canCommit = ringCoordinator.mode == .apps ? apps.canCommitOnRelease : clipboard.canCommitOnRelease
             guard canCommit else {
                 startCloseAnimation()
@@ -436,7 +441,8 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
     }
 
     func fileDragUpdated(isOverCenter: Bool, allowed: NSDragOperation) -> NSDragOperation {
-        ringCoordinator.appViewModel.handleFileDragUpdated(isOverCenter: isOverCenter, allowed: allowed)
+        followPointer()
+        return ringCoordinator.appViewModel.handleFileDragUpdated(isOverCenter: isOverCenter, allowed: allowed)
     }
 
     func fileDragExited() {
@@ -445,7 +451,11 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
 
     func fileDragPerformed(urls: [URL], isOverCenter: Bool, allowed: NSDragOperation) -> Bool {
         guard dismissalState.canInteract, ringCoordinator.mode == .apps, !ringCoordinator.isTransitioning else { return false }
-        return ringCoordinator.appViewModel.handleFileDragPerformed(urls: urls, isOverCenter: isOverCenter, allowed: allowed)
+        followPointer()
+        let accepted = ringCoordinator.appViewModel.handleFileDragPerformed(urls: urls, isOverCenter: isOverCenter, allowed: allowed)
+        // The app that opens the files takes over.
+        if accepted, !isOverCenter { startCloseAnimation() }
+        return accepted
     }
 
     private func setupEventMonitors() {
@@ -479,7 +489,11 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         }
 
         if localEventMonitor == nil {
-            localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+            localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.pointerEvents.union([.keyDown, .scrollWheel])) { [weak self] event in
+                if Self.pointerEvents.contains(.init(type: event.type)) {
+                    self?.followPointer()
+                    return event
+                }
                 guard let self, event.window == self.panel else { return event }
                 if event.type == .scrollWheel {
                     self.handleScroll(event)
@@ -488,6 +502,23 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
                 }
                 return nil
             }
+        }
+
+        // Beyond the panel the pointer is over other apps.
+        if pointerMonitor == nil {
+            pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.pointerEvents) { [weak self] _ in
+                self?.followPointer()
+            }
+        }
+    }
+
+    private func followPointer() {
+        guard dismissalState.canInteract, !ringCoordinator.isTransitioning,
+              let frame = panel?.frame else { return }
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        switch ringCoordinator.mode {
+        case .apps: ringCoordinator.appViewModel.pointerMoved(around: center)
+        case .clipboard: ringCoordinator.clipboardViewModel.pointerMoved(around: center)
         }
     }
 
@@ -564,6 +595,10 @@ final class OrbitWindowController: NSObject, FileDragDelegate, NSWindowDelegate 
         if let monitor = localEventMonitor {
             NSEvent.removeMonitor(monitor)
             localEventMonitor = nil
+        }
+        if let monitor = pointerMonitor {
+            NSEvent.removeMonitor(monitor)
+            pointerMonitor = nil
         }
         if let observer = toggleObserver {
             NotificationCenter.default.removeObserver(observer)
